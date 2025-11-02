@@ -1,0 +1,43 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: wattpay-backend
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/wattpay_db
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false                  # Disable console SQL logging
+    properties:
+      hibernate:
+        format_sql: false            # No formatting needed since SQL is hidden
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+jwt:
+  secret: ${JWT_SECRET}
+  expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+
+logging:
+  level:
+    org.springframework.web: INFO            # Keep Spring Web logs at INFO
+    com.wattpay.wattpay_backend: DEBUG       # Enable debug logs for your code
+    org.hibernate.SQL: OFF                    # Hide SQL statements
+    org.hibernate.type.descriptor.sql.BasicBinder: OFF  # Hide bind parameters
+    org.hibernate.loader: WARN                # Optional: reduce other hibernate internal debug
+    org.hibernate.engine.transaction: WARN   # Optional: reduce transaction logs
+
+providus:
+  base-url: http://154.113.16.142:9999/provipay/webapi
+  username: ${PROVIDUS_USERNAME:demoUser}
+  password: ${PROVIDUS_PASSWORD:demoPass}

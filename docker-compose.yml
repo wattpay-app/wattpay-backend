@@ -1,0 +1,47 @@
+version: '3.9'
+
+services:
+  backend:
+    build: .
+    container_name: wattpay-backend
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - wattpay-network
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    container_name: wattpay-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    networks:
+      - wattpay-network
+
+  redis:
+    image: redis:7
+    container_name: wattpay-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - wattpay-network
+
+volumes:
+  postgres_data:
+
+networks:
+  wattpay-network:
+    driver: bridge

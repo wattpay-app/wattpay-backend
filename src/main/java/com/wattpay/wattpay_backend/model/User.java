@@ -41,6 +41,7 @@ public class User {
 
     // ✅ Wallet balance
     @Column(nullable = false)
+    @Builder.Default
     private BigDecimal walletBalance = BigDecimal.ZERO;
 
     // ✅ Transaction history

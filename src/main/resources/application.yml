@@ -41,3 +41,14 @@ providus:
   base-url: http://154.113.16.142:9999/provipay/webapi
   username: ${PROVIDUS_USERNAME:demoUser}
   password: ${PROVIDUS_PASSWORD:demoPass}
+
+# flutterwave:
+#   secret:
+#     key: ${FLUTTERWAVE_SECRET_KEY:FLWSECK-7af220934ba0185f0905e85c81b425ab-19a49d4cb05vt-X}
+#   base-url: https://api.flutterwave.com/v3
+
+flutterwave:
+  public: ${FLW_PUBLIC_KEY}
+  secret: ${FLW_SECRET_KEY}
+  redirect-url: https://api.wattpay.ng/api/v1/payments/flutterwave/callback
+  base-url: https://api.flutterwave.com/v3

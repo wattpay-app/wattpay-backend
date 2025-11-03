@@ -34,12 +34,6 @@ public class UserController {
         return ResponseEntity.ok(userService.updateUserProfile(email, request));
     }
 
-    @GetMapping("/transactions")
-    public ResponseEntity<List<Transaction>> getUserTransactions(Authentication authentication) {
-        String email = authentication.getName();
-        return ResponseEntity.ok(userService.getUserTransactions(email));
-    }
-
     @PostMapping("/wallet/update")
     public ResponseEntity<User> updateWalletBalance(
             Authentication authentication,

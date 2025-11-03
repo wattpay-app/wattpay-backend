@@ -1,10 +1,10 @@
 package com.wattpay.wattpay_backend.service;
 
+import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
 import com.wattpay.wattpay_backend.dto.responses.TransactionDTO;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
 import com.wattpay.wattpay_backend.model.Transaction;
-import com.wattpay.wattpay_backend.model.TransactionType;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
@@ -71,12 +71,6 @@ public class UserService {
         }
 
         return userRepository.save(user);
-    }
-
-    // 💳 Get user's transaction history
-    public List<Transaction> getUserTransactions(String email) {
-        User user = getUserByEmail(email);
-        return transactionRepository.findByUserOrderByCreatedAtDesc(user);
     }
 
     // 💰 Add or deduct wallet balance

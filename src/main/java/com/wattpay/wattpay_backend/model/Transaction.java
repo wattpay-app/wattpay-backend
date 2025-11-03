@@ -5,6 +5,10 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
+import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
+
 @Entity
 @Table(name = "transactions")
 @Getter
@@ -25,14 +29,39 @@ public class Transaction {
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
-    private TransactionType type; // CREDIT, DEBIT
+    private TransactionType type;      // CREDIT, DEBIT
 
-    private LocalDateTime timestamp = LocalDateTime.now();
+    @Column(name = "payment_type", nullable = false)
+    private String paymentType;
+
+    @Enumerated(EnumType.STRING)
+    private TransactionStatus status;  // PENDING, SUCCESS, FAILED
+
+    private String provider;
+    private String providerReference;
+
+    private LocalDateTime timestamp;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
+    @JsonIgnore
     private User user;
+    
 
-    @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    @Column(nullable = false, updatable = false, columnDefinition = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+    private LocalDateTime createdAt;
+
+    @Column(nullable = true)
+    private LocalDateTime updatedAt;
+
+    // 🔹 Automatically set fields before persisting
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+        if (timestamp == null) {
+            timestamp = LocalDateTime.now();
+        }
+    }
 }

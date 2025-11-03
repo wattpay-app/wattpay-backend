@@ -22,7 +22,7 @@
 # COPY --from=build /app/target/*.jar app.jar
 
 # # Expose backend port
-# EXPOSE 8080
+# EXPOSE 9011
 
 # # Run Spring Boot
 # ENTRYPOINT ["java","-jar","/app/app.jar"]
@@ -63,7 +63,7 @@ VOLUME /tmp
 COPY --from=build /app/target/*.jar app.jar
 
 # Expose backend port
-EXPOSE 8080
+EXPOSE 9011
 
 # Start Spring Boot app
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

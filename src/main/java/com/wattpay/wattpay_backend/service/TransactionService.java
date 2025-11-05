@@ -188,37 +188,35 @@ public class TransactionService {
             throw new RuntimeException("Error initiating payment: " + e.getMessage());
         }
     }
-
-
     
-    public void handleWebhook(Map<String, Object> event) {
-        log.info("📥 Received webhook event: {}", event);
+    // public void handleWebhook(Map<String, Object> event) {
+    //     log.info("📥 Received webhook event: {}", event);
 
-        String txRef = (String) event.get("tx_ref");
-        String status = (String) event.get("status");
+    //     String txRef = (String) event.get("tx_ref");
+    //     String status = (String) event.get("status");
 
-        var transaction = transactionRepository.findAll().stream()
-                .filter(t -> t.getReference().equals(txRef))
-                .findFirst()
-                .orElseThrow(() -> new RuntimeException("Transaction not found"));
+    //     var transaction = transactionRepository.findAll().stream()
+    //             .filter(t -> t.getReference().equals(txRef))
+    //             .findFirst()
+    //             .orElseThrow(() -> new RuntimeException("Transaction not found"));
 
-        if ("successful".equalsIgnoreCase(status)) {
-            transaction.setStatus(TransactionStatus.SUCCESS);
-            transaction.setType(TransactionType.CREDIT);
+    //     if ("successful".equalsIgnoreCase(status)) {
+    //         transaction.setStatus(TransactionStatus.SUCCESS);
+    //         transaction.setType(TransactionType.CREDIT);
 
-            // Update user balance
-            User user = transaction.getUser();
-            user.setWalletBalance(user.getWalletBalance().add(transaction.getAmount()));
-            userRepository.save(user);
+    //         // Update user balance
+    //         User user = transaction.getUser();
+    //         user.setWalletBalance(user.getWalletBalance().add(transaction.getAmount()));
+    //         userRepository.save(user);
 
-            log.info("💰 Transaction successful — updated wallet for user: {}", user.getEmail());
-        } else {
-            transaction.setStatus(TransactionStatus.FAILED);
-            log.warn("❌ Transaction failed for tx_ref: {}", txRef);
-        }
+    //         log.info("💰 Transaction successful — updated wallet for user: {}", user.getEmail());
+    //     } else {
+    //         transaction.setStatus(TransactionStatus.FAILED);
+    //         log.warn("❌ Transaction failed for tx_ref: {}", txRef);
+    //     }
 
-        transactionRepository.save(transaction);
-    }
+    //     transactionRepository.save(transaction);
+    // }
 
     public ResponseEntity<String> handleCallback(String status, String transactionId, String txRef) {
         log.info("Callback received - status: {}, txRef: {}", status, txRef);

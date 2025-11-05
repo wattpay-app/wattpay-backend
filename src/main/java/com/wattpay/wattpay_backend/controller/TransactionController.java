@@ -27,11 +27,11 @@ public class TransactionController {
         return ResponseEntity.ok(transactionService.initiatePayment(userEmail, request));
     }
 
-    @PostMapping("/flutterwave/webhook")
-    public ResponseEntity<String> flutterwaveWebhook(@RequestBody Map<String, Object> payload) {
-        transactionService.handleWebhook(payload);
-        return ResponseEntity.ok("Webhook processed successfully");
-    }
+    // @PostMapping("/flutterwave/webhook")
+    // public ResponseEntity<String> flutterwaveWebhook(@RequestBody Map<String, Object> payload) {
+    //     transactionService.handleWebhook(payload);
+    //     return ResponseEntity.ok("Webhook processed successfully");
+    // }
 
     @GetMapping("/callback")
     public ResponseEntity<String> handleCallback(

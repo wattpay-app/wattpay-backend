@@ -48,7 +48,7 @@ providus:
 #   base-url: https://api.flutterwave.com/v3
 
 flutterwave:
-  public: ${FLW_PUBLIC_KEY}
-  secret: ${FLW_SECRET_KEY}
-  redirect-url: https://api.wattpay.ng/api/v1/payments/flutterwave/callback
+  public: ${FLW_PUBLIC_KEY_TEST}
+  secret: ${FLW_SECRET_KEY_TEST}
+  redirect-url: https://41.184.212.25:9011/api/transactions/callback
   base-url: https://api.flutterwave.com/v3

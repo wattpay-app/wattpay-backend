@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -29,6 +30,7 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -219,29 +221,60 @@ public class TransactionService {
     // }
 
     public ResponseEntity<String> handleCallback(String status, String transactionId, String txRef) {
-        log.info("Callback received - status: {}, txRef: {}", status, txRef);
+        log.info("⚡️ Payment callback received");
+        log.info("➡️ Status: {}", status);
+        log.info("➡️ Transaction ID: {}", transactionId);
+        log.info("➡️ TxRef: {}", txRef);
 
-        Transaction tx = transactionRepository.findByReference(txRef)
-                .orElseThrow(() -> new RuntimeException("Transaction not found: " + txRef));
-
-        if ("successful".equalsIgnoreCase(status)) {
-            tx.setStatus(TransactionStatus.SUCCESS);
-            tx.setUpdatedAt(LocalDateTime.now());
-            transactionRepository.save(tx);
-
-            if (tx.getPaymentType().equalsIgnoreCase("TOPUP")) {
-                User user = tx.getUser();
-                user.setWalletBalance(user.getWalletBalance().add(tx.getAmount()));
-                userRepository.save(user);
-                log.info("✅ Wallet credited successfully for user {}", user.getEmail());
+        try {
+            // Fetch transaction by reference
+            Optional<Transaction> optionalTx = transactionRepository.findByReference(txRef);
+            if (optionalTx.isEmpty()) {
+                log.error("❌ Transaction not found for txRef: {}", txRef);
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Transaction not found");
             }
 
-            return ResponseEntity.ok("Payment Successful");
-        } else {
-            tx.setStatus(TransactionStatus.FAILED);
-            tx.setUpdatedAt(LocalDateTime.now());
-            transactionRepository.save(tx);
-            return ResponseEntity.ok("Payment Failed");
+            Transaction tx = optionalTx.get();
+            log.info("🔎 Found transaction: ID={}, Amount={}, Type={}, Status={}",
+                    tx.getId(), tx.getAmount(), tx.getPaymentType(), tx.getStatus());
+
+            // Process success case
+            if ("successful".equalsIgnoreCase(status)) {
+                tx.setStatus(TransactionStatus.SUCCESS);
+                tx.setUpdatedAt(LocalDateTime.now());
+                transactionRepository.save(tx);
+                log.info("✅ Transaction marked as SUCCESS in DB");
+
+                // Handle wallet top-up
+                if (tx.getPaymentType().equalsIgnoreCase("TOPUP")) {
+                    User user = tx.getUser();
+                    if (user != null) {
+                        BigDecimal oldBalance = user.getWalletBalance();
+                        BigDecimal newBalance = oldBalance.add(tx.getAmount());
+                        user.setWalletBalance(newBalance);
+                        userRepository.save(user);
+                        log.info("💰 Wallet credited for user {} | Old Balance: {} | New Balance: {}",
+                                user.getEmail(), oldBalance, newBalance);
+                    } else {
+                        log.warn("⚠️ No user found for transaction ID {}", tx.getId());
+                    }
+                }
+
+                return ResponseEntity.ok("Payment Successful");
+            } 
+            // Process failure case
+            else {
+                tx.setStatus(TransactionStatus.FAILED);
+                tx.setUpdatedAt(LocalDateTime.now());
+                transactionRepository.save(tx);
+                log.warn("🚫 Payment failed - transaction marked as FAILED for txRef: {}", txRef);
+                return ResponseEntity.ok("Payment Failed");
+            }
+
+        } catch (Exception e) {
+            log.error("🔥 Error while handling callback for txRef {}: {}", txRef, e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error processing callback");
         }
     }
 

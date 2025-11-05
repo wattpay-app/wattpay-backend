@@ -45,6 +45,9 @@ logging:
     org.hibernate.type.descriptor.sql.BasicBinder: OFF  # Hide bind parameters
     org.hibernate.loader: WARN                # Optional: reduce other hibernate internal debug
     org.hibernate.engine.transaction: WARN   # Optional: reduce transaction logs
+    com.wattpay: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
 
 providus:
   base-url: http://154.113.16.142:9999/provipay/webapi

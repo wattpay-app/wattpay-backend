@@ -157,6 +157,17 @@ public class UserService {
 
         // Upload path (relative to working dir)
         Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
+
+        // Create directories if they don't exist
+        if (!Files.exists(uploadPath)) {
+            try {
+                Files.createDirectories(uploadPath);
+                System.out.println("Created upload directory: " + uploadPath);
+            } catch (IOException e) {
+                throw new RuntimeException("Could not create upload directory", e);
+            }
+        }
+
         Path filePath = uploadPath.resolve(fileName);
 
         try {

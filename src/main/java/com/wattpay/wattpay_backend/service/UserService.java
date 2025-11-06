@@ -146,7 +146,6 @@ public class UserService {
     public String uploadProfilePhoto(String email, MultipartFile file) {
         User user = getUserByEmail(email);
 
-        // Validate file
         if (file.isEmpty()) {
             throw new IllegalArgumentException("File cannot be empty");
         }
@@ -155,33 +154,34 @@ public class UserService {
         String extension = originalFilename.substring(originalFilename.lastIndexOf("."));
         String fileName = UUID.randomUUID() + extension;
 
-        // Upload path (relative to working dir)
+        // Define the upload directory path (from your application.yml)
         Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
 
-        // Create directories if they don't exist
-        if (!Files.exists(uploadPath)) {
-            try {
-                Files.createDirectories(uploadPath);
-                System.out.println("Created upload directory: " + uploadPath);
-            } catch (IOException e) {
-                throw new RuntimeException("Could not create upload directory", e);
-            }
-        }
-
-        Path filePath = uploadPath.resolve(fileName);
-
         try {
+            // ✅ Create folder if it doesn't exist
+            if (!Files.exists(uploadPath)) {
+                Files.createDirectories(uploadPath);
+                System.out.println("[UPLOAD] Created directory: " + uploadPath);
+            }
+
+            Path filePath = uploadPath.resolve(fileName);
             Files.copy(file.getInputStream(), filePath);
+
+            System.out.println("[UPLOAD] File saved to: " + filePath.toString());
+
+            // Build the public URL (relative to server)
+            String fileUrl = "/uploads/profile_photos/" + fileName;
+            user.setProfileImageUrl(fileUrl);
+            userRepository.save(user);
+
+            System.out.println("[UPLOAD] File URL: " + fileUrl);
+
+            return fileUrl;
         } catch (IOException e) {
+            e.printStackTrace();
             throw new RuntimeException("Failed to save image file", e);
         }
-
-        // Build public URL
-        String fileUrl = "/uploads/profile_photos/" + fileName;
-        user.setProfileImageUrl(fileUrl);
-        userRepository.save(user);
-
-        return fileUrl;
     }
+
 
 }

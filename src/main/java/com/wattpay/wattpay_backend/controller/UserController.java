@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/user")
@@ -47,13 +49,17 @@ public class UserController {
 
     // ✅ Update Profile Photo Endpoint
     @PostMapping("/profile/photo")
-    public ResponseEntity<String> uploadProfilePhoto(
+    public ResponseEntity<Map<String, String>> uploadProfilePhoto(
             Authentication authentication,
             @RequestParam("file") MultipartFile file
     ) {
         String email = authentication.getName();
         String imageUrl = userService.uploadProfilePhoto(email, file);
-        return ResponseEntity.ok(imageUrl);
+
+        Map<String, String> response = new HashMap<>();
+        response.put("profilePhotoUrl", imageUrl);
+
+        return ResponseEntity.ok(response);
     }
 
 

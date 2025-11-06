@@ -1,17 +1,18 @@
 package com.wattpay.wattpay_backend.controller;
 
+import com.wattpay.wattpay_backend.dto.requests.ChangePasswordRequest;
+import com.wattpay.wattpay_backend.dto.requests.ProfilePhotoUpdateRequest;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
-import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/user")
@@ -33,6 +34,28 @@ public class UserController {
         String email = authentication.getName();
         return ResponseEntity.ok(userService.updateUserProfile(email, request));
     }
+
+    // ✅ Change Password Endpoint
+    @PostMapping("/change-password")
+    public ResponseEntity<String> changePassword(
+            Authentication authentication,
+            @RequestBody ChangePasswordRequest request) {
+        String email = authentication.getName();
+        userService.changePassword(email, request);
+        return ResponseEntity.ok("Password updated successfully");
+    }
+
+    // ✅ Update Profile Photo Endpoint
+    @PostMapping("/profile/photo")
+    public ResponseEntity<String> uploadProfilePhoto(
+            Authentication authentication,
+            @RequestParam("file") MultipartFile file
+    ) {
+        String email = authentication.getName();
+        String imageUrl = userService.uploadProfilePhoto(email, file);
+        return ResponseEntity.ok(imageUrl);
+    }
+
 
     @PostMapping("/wallet/update")
     public ResponseEntity<User> updateWalletBalance(

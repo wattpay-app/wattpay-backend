@@ -64,3 +64,6 @@ flutterwave:
   secret: ${FLW_SECRET_KEY_TEST}
   redirect-url: https://e-citizen.ng:9011/api/transactions/callback
   base-url: https://api.flutterwave.com/v3
+
+file:
+  upload-dir: uploads/profile_photos

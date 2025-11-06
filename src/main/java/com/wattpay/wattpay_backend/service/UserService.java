@@ -1,6 +1,8 @@
 package com.wattpay.wattpay_backend.service;
 
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
+import com.wattpay.wattpay_backend.dto.requests.ChangePasswordRequest;
+import com.wattpay.wattpay_backend.dto.requests.ProfilePhotoUpdateRequest;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
 import com.wattpay.wattpay_backend.dto.responses.TransactionDTO;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
@@ -9,12 +11,19 @@ import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.math.BigDecimal;
-import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -23,6 +32,11 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final TransactionRepository transactionRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    // ✅ Inject upload directory path from application.yml
+    @Value("${file.upload-dir}")
+    private String uploadDir;
 
     public User getUserByEmail(String email) {
         return userRepository.findByEmail(email)
@@ -40,9 +54,9 @@ public class UserService {
                 .walletBalance(user.getWalletBalance())
                 .transactions(
                         user.getTransactions() == null ? null :
-                        user.getTransactions().stream()
-                                .map(this::toTransactionDTO)
-                                .collect(Collectors.toList())
+                                user.getTransactions().stream()
+                                        .map(this::toTransactionDTO)
+                                        .collect(Collectors.toList())
                 )
                 .build();
     }
@@ -56,7 +70,6 @@ public class UserService {
                 .timestamp(tx.getTimestamp())
                 .build();
     }
-
 
     @Transactional
     public User updateUserProfile(String email, UserProfileUpdateRequest request) {
@@ -103,7 +116,7 @@ public class UserService {
         Transaction tx = Transaction.builder()
                 .user(savedUser)
                 .amount(amount)
-                .type(txType)              // << pass enum here, not a String
+                .type(txType)
                 .description(description)
                 .reference("TXN-" + System.currentTimeMillis())
                 .build();
@@ -111,6 +124,53 @@ public class UserService {
         transactionRepository.save(tx);
 
         return savedUser;
+    }
+
+    @Transactional
+    public void changePassword(String email, ChangePasswordRequest request) {
+        User user = getUserByEmail(email);
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            throw new IllegalArgumentException("Current password is incorrect");
+        }
+
+        if (request.getNewPassword() == null || request.getNewPassword().length() < 6) {
+            throw new IllegalArgumentException("New password must be at least 6 characters long");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+    }
+
+    @Transactional
+    public String uploadProfilePhoto(String email, MultipartFile file) {
+        User user = getUserByEmail(email);
+
+        // Validate file
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException("File cannot be empty");
+        }
+
+        String originalFilename = file.getOriginalFilename();
+        String extension = originalFilename.substring(originalFilename.lastIndexOf("."));
+        String fileName = UUID.randomUUID() + extension;
+
+        // Upload path (relative to working dir)
+        Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Path filePath = uploadPath.resolve(fileName);
+
+        try {
+            Files.copy(file.getInputStream(), filePath);
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to save image file", e);
+        }
+
+        // Build public URL
+        String fileUrl = "/uploads/profile_photos/" + fileName;
+        user.setProfileImageUrl(fileUrl);
+        userRepository.save(user);
+
+        return fileUrl;
     }
 
 }

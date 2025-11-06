@@ -239,8 +239,9 @@ public class TransactionService {
                     tx.getId(), tx.getAmount(), tx.getPaymentType(), tx.getStatus());
 
             // Process success case
-            if ("successful".equalsIgnoreCase(status)) {
+            if ("successful".equalsIgnoreCase(status) || "completed".equalsIgnoreCase(status)) {
                 tx.setStatus(TransactionStatus.SUCCESS);
+                tx.setProviderReference(transactionId);
                 tx.setUpdatedAt(LocalDateTime.now());
                 transactionRepository.save(tx);
                 log.info("✅ Transaction marked as SUCCESS in DB");

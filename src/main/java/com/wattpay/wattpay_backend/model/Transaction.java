@@ -29,13 +29,16 @@ public class Transaction {
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
-    private TransactionType type;      // CREDIT, DEBIT
+    private TransactionType type; // CREDIT, DEBIT
 
     @Column(name = "payment_type", nullable = false)
     private String paymentType;
 
+    @Column(name = "payment_method", nullable = false)
+    private String paymentMethod;
+
     @Enumerated(EnumType.STRING)
-    private TransactionStatus status;  // PENDING, SUCCESS, FAILED
+    private TransactionStatus status; // PENDING, SUCCESS, FAILED
 
     private String provider;
     private String providerReference;
@@ -46,7 +49,6 @@ public class Transaction {
     @JoinColumn(name = "user_id")
     @JsonIgnore
     private User user;
-    
 
     @Column(nullable = false, updatable = false, columnDefinition = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
     private LocalDateTime createdAt;
@@ -54,14 +56,17 @@ public class Transaction {
     @Column(nullable = true)
     private LocalDateTime updatedAt;
 
-    // 🔹 Automatically set fields before persisting
+    @Column(nullable = true)
+    private LocalDateTime completedAt;
+
+    // 🔹 Store JSON metadata as text
+    @Lob
+    @Column(columnDefinition = "TEXT")
+    private String metadata;
+
     @PrePersist
     protected void onCreate() {
-        if (createdAt == null) {
-            createdAt = LocalDateTime.now();
-        }
-        if (timestamp == null) {
-            timestamp = LocalDateTime.now();
-        }
+        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (timestamp == null) timestamp = LocalDateTime.now();
     }
 }

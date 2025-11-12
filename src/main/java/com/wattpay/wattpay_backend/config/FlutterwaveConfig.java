@@ -17,6 +17,9 @@ public class FlutterwaveConfig {
     @Value("${flutterwave.redirect-url}")
     private String redirectUrl;
 
+    @Value("${flutterwave.bill-redirect-url}")
+    private String billredirectUrl;
+
     @Value("${flutterwave.base-url}")
     private String baseUrl;
 }

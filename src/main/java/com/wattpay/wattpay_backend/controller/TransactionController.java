@@ -42,6 +42,16 @@ public class TransactionController {
         return transactionService.handleCallback(status, transaction_id, tx_ref);
     }
 
+    @GetMapping("/bill-callback")
+    public ResponseEntity<String> handleBillCallback(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String transaction_id,
+            @RequestParam(required = false) String tx_ref) {
+
+        return transactionService.handleBillCallback(status, transaction_id, tx_ref);
+    }
+
+
     @GetMapping("/user")
     public ResponseEntity<List<Transaction>> getUserTransactions(Authentication authentication) {
         String email = authentication.getName();

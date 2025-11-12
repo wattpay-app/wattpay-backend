@@ -60,6 +60,7 @@ public class UserService {
                 )
                 .build();
     }
+    
 
     private TransactionDTO toTransactionDTO(Transaction tx) {
         return TransactionDTO.builder()

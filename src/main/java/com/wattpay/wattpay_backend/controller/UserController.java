@@ -24,7 +24,10 @@ public class UserController {
 
     @GetMapping("/profile")
     public ResponseEntity<UserProfileDTO> getUserProfile(Authentication authentication) {
+        System.out.println("✅ Authenticating user...");
         String email = authentication.getName();
+        System.out.println("✅ Authenticated user:");
+        System.out.println(authentication.getName());
         UserProfileDTO dto = userService.getUserProfileDTO(email);
         return ResponseEntity.ok(dto);
     }

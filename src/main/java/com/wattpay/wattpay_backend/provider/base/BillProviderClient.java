@@ -11,3 +11,4 @@ public interface BillProviderClient {
     PaymentResponse makePayment(PaymentRequest request);
     PaymentInquiryResponse checkPaymentStatus(String txnRef);
 }
+

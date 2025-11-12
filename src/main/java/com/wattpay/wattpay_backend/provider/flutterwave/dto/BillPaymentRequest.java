@@ -13,5 +13,6 @@ public class BillPaymentRequest {
     private String callbackUrl;  // optional
     private String service;     // auto generated
     private String reference;     // auto generated
+    private String paymentMethod;
     
 }

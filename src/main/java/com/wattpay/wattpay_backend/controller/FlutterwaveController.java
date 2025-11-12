@@ -127,6 +127,7 @@ public class FlutterwaveController {
                 .amount(req.getAmount())
                 .type(TransactionType.DEBIT)
                 .paymentType(req.getService())
+                .paymentMethod(req.getPaymentMethod())
                 .status(TransactionStatus.PENDING)
                 .provider("FLUTTERWAVE")
                 .timestamp(LocalDateTime.now())

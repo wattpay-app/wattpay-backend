@@ -134,34 +134,34 @@ public class TransactionService {
             var user = userRepository.findByEmail(userEmail)
                     .orElseThrow(() -> new UsernameNotFoundException("User not found: " + userEmail));
 
-            TransactionType transactionType = 
-                (request.getPaymentType() != null && request.getPaymentType().equalsIgnoreCase("TOPUP"))
-                    ? TransactionType.CREDIT
-                    : TransactionType.DEBIT;
+            TransactionType transactionType =
+                    "TOPUP".equalsIgnoreCase(request.getPaymentType())
+                            ? TransactionType.CREDIT
+                            : TransactionType.DEBIT;
 
-            // 🔹 Serialize metadata
+            // 🔹 Initialize and save base transaction
             String metadataJson = mapper.writeValueAsString(request.getMetadata());
-
-            Transaction tx = new Transaction();
-            tx.setAmount(request.getAmount());
-            tx.setDescription(request.getDescription());
-            tx.setReference(reference);
-            tx.setPaymentType(request.getPaymentType().toUpperCase());
-            tx.setPaymentMethod(request.getPaymentMethod().toUpperCase());
-            tx.setType(transactionType);
-            tx.setCreatedAt(LocalDateTime.now());
-            tx.setUser(user);
-            tx.setMetadata(metadataJson);
-            tx.setProvider("FLUTTERWAVE");
-            tx.setStatus(TransactionStatus.PENDING);
+            Transaction tx = Transaction.builder()
+                    .amount(request.getAmount())
+                    .description(request.getDescription())
+                    .reference(reference)
+                    .paymentType(request.getPaymentType().toUpperCase())
+                    .paymentMethod(request.getPaymentMethod().toUpperCase())
+                    .type(transactionType)
+                    .provider("FLUTTERWAVE BILL PAYMENT")
+                    .status(TransactionStatus.PENDING)
+                    .user(user)
+                    .metadata(metadataJson)
+                    .createdAt(LocalDateTime.now())
+                    .build();
             transactionRepository.save(tx);
 
-            // 🔹 Electricity payment using WALLET
-            if ("ELECTRICITY".equalsIgnoreCase(request.getPaymentType()) &&
-                "WALLET".equalsIgnoreCase(request.getPaymentMethod())) {
+            Map<String, Object> meta = request.getMetadata();
+
+            // 🔹 Handle WALLET-based bill payments dynamically
+            if ("WALLET".equalsIgnoreCase(request.getPaymentMethod())) {
 
                 BigDecimal currentBalance = user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
-
                 if (currentBalance.compareTo(request.getAmount()) < 0) {
                     throw new RuntimeException("Insufficient wallet balance");
                 }
@@ -169,38 +169,54 @@ public class TransactionService {
                 user.setWalletBalance(currentBalance.subtract(request.getAmount()));
                 userRepository.save(user);
 
-                // 🔹 Build payBill request
-                Map<String, Object> meta = request.getMetadata();
+                // 🔹 Build generic bill request
                 BillPaymentRequest billReq = new BillPaymentRequest();
                 billReq.setBillerCode((String) meta.get("billerCode"));
                 billReq.setItemCode((String) meta.get("itemCode"));
-                billReq.setCustomer((String) meta.get("meterNumber"));
+                billReq.setCustomerId((String) meta.get("customerId"));
                 billReq.setAmount(request.getAmount());
                 billReq.setCallbackUrl(config.getRedirectUrl());
 
                 BillPaymentResponse billResponse = flutterwaveService.payBill(billReq);
 
-                if (billResponse != null && "success".equalsIgnoreCase(billResponse.getStatus())) {
-                    // 🔹 Update transaction metadata with token info
-                    Map<String, Object> updatedMeta = new HashMap<>(meta);
-                    // updatedMeta.put("token", billResponse.getData().getToken());
-                    updatedMeta.put("reference", billResponse.getData().getReference());
+                // 🔹 Merge bill response into metadata safely
+                Map<String, Object> updatedMeta = new HashMap<>(meta);
+                updatedMeta.put("billResponseRaw", billResponse != null ? billResponse.getRawResponse() : null);
+                updatedMeta.put("billStatus", billResponse != null ? billResponse.getStatus() : "unknown");
+                updatedMeta.put("billMessage", billResponse != null ? billResponse.getMessage() : "no message");
 
-                    tx.setMetadata(mapper.writeValueAsString(updatedMeta));
-                    tx.setStatus(TransactionStatus.SUCCESS);
-                    tx.setUpdatedAt(LocalDateTime.now());
-                    transactionRepository.save(tx);
+                try {
+                    if (billResponse != null && billResponse.getData() != null) {
+                        updatedMeta.put("billReference", billResponse.getData().getReference());
+                        updatedMeta.put("billCode", billResponse.getData().getCode());
+                        updatedMeta.put("billAmount", billResponse.getData().getAmount());
+                    }
+                } catch (Exception ignore) { }
 
-                    // log.info("✅ Electricity WALLET payment successful for {}, token={}", userEmail, billResponse.getData().getToken());
-                    return new TransactionResponse("WALLET_PAYMENT_SUCCESS", reference);
+                tx.setMetadata(mapper.writeValueAsString(updatedMeta));
+
+                // 🔹 Dynamic status assignment
+                if (billResponse != null) {
+                    String status = billResponse.getStatus() != null ? billResponse.getStatus().toLowerCase() : "";
+                    switch (status) {
+                        case "success" -> tx.setStatus(TransactionStatus.SUCCESS);
+                        case "pending" -> tx.setStatus(TransactionStatus.PENDING);
+                        default -> tx.setStatus(TransactionStatus.FAILED);
+                    }
                 } else {
                     tx.setStatus(TransactionStatus.FAILED);
-                    transactionRepository.save(tx);
-                    throw new RuntimeException("Electricity payment failed via Flutterwave");
                 }
+
+                tx.setUpdatedAt(LocalDateTime.now());
+                transactionRepository.save(tx);
+
+                log.info("✅ Bill payment ({} via WALLET) processed for user={}, ref={}",
+                        request.getPaymentType(), userEmail, reference);
+
+                return new TransactionResponse(tx.getStatus().name(), reference);
             }
 
-            // 🔹 Otherwise (e.g. INSTANT)
+            // 🔹 Otherwise (e.g. INSTANT, CARD, BANKTRANSFER)
             Map<String, Object> payload = new HashMap<>();
             payload.put("tx_ref", tx.getReference());
             payload.put("amount", tx.getAmount());
@@ -212,7 +228,7 @@ public class TransactionService {
             ));
             payload.put("payment_options", "card,banktransfer,ussd");
             payload.put("customizations", Map.of(
-                    "title", "WattPay Electricity Payment",
+                    "title", String.format("WattPay %s Payment", request.getPaymentType()),
                     "description", tx.getDescription()
             ));
             payload.put("meta", request.getMetadata());
@@ -231,7 +247,7 @@ public class TransactionService {
             JsonNode json = mapper.readTree(response.getBody());
             if ("success".equals(json.path("status").asText())) {
                 String link = json.path("data").path("link").asText();
-                log.info("✅ Flutterwave payment initiated | link={}", link);
+                log.info("✅ Flutterwave {} payment initiated | link={}", request.getPaymentType(), link);
                 return new TransactionResponse(link, reference);
             } else {
                 throw new RuntimeException("Flutterwave API error: " + json);
@@ -242,7 +258,8 @@ public class TransactionService {
             throw new RuntimeException("Error initiating payment: " + e.getMessage());
         }
     }
-    
+
+        
     public ResponseEntity<String> handleCallback(String status, String transactionId, String txRef) {
         log.info("⚡️ Payment callback received");
         log.info("➡️ Status: {}", status);

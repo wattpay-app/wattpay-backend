@@ -88,21 +88,20 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         JSONObject payload = new JSONObject();
         payload.put("country", "NG");
-        payload.put("customer_id", req.getCustomer()); // matches Flutterwave param name
+        payload.put("customer_id", req.getCustomerId());
         payload.put("amount", req.getAmount());
         payload.put("reference", UUID.randomUUID().toString());
-        // payload.put("callback_url", req.getCallbackUrl());
         payload.put(
             "callback_url",
-            req.getCallbackUrl() != null && !req.getCallbackUrl().isEmpty()
+            (req.getCallbackUrl() != null && !req.getCallbackUrl().isEmpty())
                 ? req.getCallbackUrl()
-                : "https://api.wattpay.ng/api/v1/flutterwave/callback" // default
+                : "https://api.wattpay.ng/api/v1/flutterwave/callback"
         );
 
         System.out.println("===payBill url===");
         System.out.println(url);
         System.out.println("===payBill payload===");
-        System.out.println(payload.toString());
+        System.out.println(payload);
 
         JSONObject res = client.post(url, payload);
 
@@ -110,7 +109,19 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         System.out.println(res);
 
         ObjectMapper mapper = new ObjectMapper();
-        return mapper.readValue(res.toString(), BillPaymentResponse.class);
+        BillPaymentResponse response;
+        try {
+            response = mapper.readValue(res.toString(), BillPaymentResponse.class);
+        } catch (Exception ex) {
+            // fallback: wrap raw response if structure changes
+            response = new BillPaymentResponse();
+            response.setStatus("unknown");
+            response.setMessage("Unrecognized Flutterwave response");
+        }
+
+        // keep a rawResponse string field for persistence
+        response.setRawResponse(res.toString());
+        return response;
     }
 
     @Override
@@ -133,7 +144,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
     @Override
     public Object checkPaymentStatus(String reference) throws IOException {
-        JSONObject res = client.get("/bills/" + reference);
+        JSONObject res = client.get("/bills/" + reference + "?verbose=1");
         return res.toString();
     }
 }

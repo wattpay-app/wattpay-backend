@@ -46,21 +46,24 @@ public class UserService {
     // ✅ Convert to DTO
     public UserProfileDTO getUserProfileDTO(String email) {
         User user = getUserByEmail(email);
+
         return UserProfileDTO.builder()
+                .id(user.getId())
                 .fullName(user.getFullName())
                 .email(user.getEmail())
                 .phone(user.getPhone())
                 .profileImageUrl(user.getProfileImageUrl())
                 .walletBalance(user.getWalletBalance())
-                .transactions(
-                        user.getTransactions() == null ? null :
-                                user.getTransactions().stream()
-                                        .map(this::toTransactionDTO)
-                                        .collect(Collectors.toList())
-                )
+                .isVerified(user.isVerified()) // ✅ boolean getter
+                .createdAt(user.getCreatedAt() != null ? user.getCreatedAt().toString() : null) // ✅ convert to String
+                // .transactions(
+                //         user.getTransactions() == null ? null :
+                //                 user.getTransactions().stream()
+                //                         .map(this::toTransactionDTO)
+                //                         .collect(Collectors.toList())
+                // )
                 .build();
     }
-    
 
     private TransactionDTO toTransactionDTO(Transaction tx) {
         return TransactionDTO.builder()

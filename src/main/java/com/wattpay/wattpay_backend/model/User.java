@@ -3,6 +3,7 @@ package com.wattpay.wattpay_backend.model;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -39,12 +40,26 @@ public class User {
 
     private boolean enabled = true;
 
+    // ✅ Whether the user is verified (KYC or otherwise)
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean isVerified = false;
+
     // ✅ Wallet balance
     @Column(nullable = false)
     @Builder.Default
     private BigDecimal walletBalance = BigDecimal.ZERO;
 
+    // ✅ Automatically track when the user was created
+    @Column(nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
     // ✅ Transaction history
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<Transaction> transactions;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) createdAt = LocalDateTime.now();
+    }
 }

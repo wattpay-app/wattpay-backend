@@ -4,16 +4,17 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.util.List;
 
-@Getter
-@Setter
-@AllArgsConstructor
-@NoArgsConstructor
 @Builder
+@Getter @Setter
+@AllArgsConstructor @NoArgsConstructor
 public class UserProfileDTO {
+    private Long id;
     private String fullName;
     private String email;
     private String phone;
     private String profileImageUrl;
     private BigDecimal walletBalance;
+    private Boolean isVerified;
+    private String createdAt;
     private List<TransactionDTO> transactions;
 }

@@ -2,11 +2,11 @@ server:
   # port: 9011
   # SSL CONFIG
   port: 9011
-  ssl:
-    key-store: classpath:keystore.p12
-    key-store-password: Bioconnect@123
-    keyStoreType: PKCS12
-    key-alias: tomcat
+  # ssl:
+  #   key-store: classpath:keystore.p12
+  #   key-store-password: Bioconnect@123
+  #   keyStoreType: PKCS12
+  #   key-alias: tomcat
 
 
 
@@ -27,6 +27,9 @@ spring:
     properties:
       hibernate:
         format_sql: false            # No formatting needed since SQL is hidden
+        cache:
+          use_second_level_cache: false
+          use_query_cache: false
 
   data:
     redis:

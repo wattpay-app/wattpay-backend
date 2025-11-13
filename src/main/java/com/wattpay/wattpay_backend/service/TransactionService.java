@@ -7,6 +7,7 @@ import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
+import com.wattpay.wattpay_backend.exception.CustomException;
 import com.wattpay.wattpay_backend.model.*;
 import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveService;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentRequest;
@@ -128,18 +129,17 @@ public class TransactionService {
 
     @Transactional
     public TransactionResponse initiatePayment(String userEmail, TransactionRequest request) {
-        try {
-            String reference = "WP-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+        String reference = "WP-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
 
+        try {
+            // 🔹 Load user
             var user = userRepository.findByEmail(userEmail)
                     .orElseThrow(() -> new UsernameNotFoundException("User not found: " + userEmail));
 
             TransactionType transactionType =
-                    "TOPUP".equalsIgnoreCase(request.getPaymentType())
-                            ? TransactionType.CREDIT
-                            : TransactionType.DEBIT;
+                    "TOPUP".equalsIgnoreCase(request.getPaymentType()) ? TransactionType.CREDIT : TransactionType.DEBIT;
 
-            // 🔹 Initialize and save base transaction
+            // 🔹 Initialize base transaction
             String metadataJson = mapper.writeValueAsString(request.getMetadata());
             Transaction tx = Transaction.builder()
                     .amount(request.getAmount())
@@ -158,18 +158,22 @@ public class TransactionService {
 
             Map<String, Object> meta = request.getMetadata();
 
-            // 🔹 Handle WALLET-based bill payments dynamically
+            // 🔹 WALLET payment handling
             if ("WALLET".equalsIgnoreCase(request.getPaymentMethod())) {
 
                 BigDecimal currentBalance = user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
+
                 if (currentBalance.compareTo(request.getAmount()) < 0) {
-                    throw new RuntimeException("Insufficient wallet balance");
+                    throw new CustomException("Insufficient wallet balance", HttpStatus.BAD_REQUEST);
                 }
 
-                user.setWalletBalance(currentBalance.subtract(request.getAmount()));
-                userRepository.save(user);
+                BigDecimal newBalance = currentBalance.subtract(request.getAmount());
+                user.setWalletBalance(newBalance);
+                userRepository.saveAndFlush(user); // force update
 
-                // 🔹 Build generic bill request
+                log.info("💰 Deducted from wallet | user={} | before={} | after={}", userEmail, currentBalance, newBalance);
+
+                // 🔹 Build bill payment request
                 BillPaymentRequest billReq = new BillPaymentRequest();
                 billReq.setBillerCode((String) meta.get("billerCode"));
                 billReq.setItemCode((String) meta.get("itemCode"));
@@ -179,58 +183,42 @@ public class TransactionService {
 
                 BillPaymentResponse billResponse = flutterwaveService.payBill(billReq);
 
-                // 🔹 Merge bill response into metadata safely
-                Map<String, Object> updatedMeta = new HashMap<>(meta);
-                updatedMeta.put("billResponseRaw", billResponse != null ? billResponse.getRawResponse() : null);
-                updatedMeta.put("billStatus", billResponse != null ? billResponse.getStatus() : "unknown");
-                updatedMeta.put("billMessage", billResponse != null ? billResponse.getMessage() : "no message");
-
-                try {
-                    if (billResponse != null && billResponse.getData() != null) {
-                        updatedMeta.put("billReference", billResponse.getData().getReference());
-                        updatedMeta.put("billCode", billResponse.getData().getCode());
-                        updatedMeta.put("billAmount", billResponse.getData().getAmount());
-                    }
-                } catch (Exception ignore) { }
-
-                tx.setMetadata(mapper.writeValueAsString(updatedMeta));
-
-                // 🔹 Dynamic status assignment
-                if (billResponse != null) {
-                    String status = billResponse.getStatus() != null ? billResponse.getStatus().toLowerCase() : "";
-                    switch (status) {
-                        case "success" -> tx.setStatus(TransactionStatus.SUCCESS);
-                        case "pending" -> tx.setStatus(TransactionStatus.PENDING);
-                        default -> tx.setStatus(TransactionStatus.FAILED);
-                    }
-                } else {
-                    tx.setStatus(TransactionStatus.FAILED);
+                if (billResponse == null || !"success".equalsIgnoreCase(billResponse.getStatus())) {
+                    throw new CustomException("Bill payment failed: " +
+                            (billResponse != null ? billResponse.getMessage() : "Unknown error"), HttpStatus.BAD_REQUEST);
                 }
 
+                // 🔹 Merge bill response into metadata
+                Map<String, Object> updatedMeta = new HashMap<>(meta);
+                updatedMeta.put("billResponseRaw", billResponse.getRawResponse()); // store raw JSON as string
+                updatedMeta.put("billReference", billResponse.getData().getReference());
+                updatedMeta.put("billCode", billResponse.getData().getCode());
+                updatedMeta.put("billAmount", billResponse.getData().getAmount());
+                updatedMeta.put("billStatus", billResponse.getStatus());
+                updatedMeta.put("billMessage", billResponse.getMessage());
+
+                String metaJson = mapper.writeValueAsString(updatedMeta);
+
+                tx.setMetadata(metaJson);
+                tx.setStatus(TransactionStatus.SUCCESS);
+                tx.setProviderReference(billResponse.getData().getTx_ref());
                 tx.setUpdatedAt(LocalDateTime.now());
-                transactionRepository.save(tx);
+                transactionRepository.saveAndFlush(tx);
 
-                log.info("✅ Bill payment ({} via WALLET) processed for user={}, ref={}",
-                        request.getPaymentType(), userEmail, reference);
-
+                log.info("✅ WALLET payment processed | user={} | ref={} | newBalance={}", userEmail, reference, newBalance);
                 return new TransactionResponse(tx.getStatus().name(), reference);
             }
 
-            // 🔹 Otherwise (e.g. INSTANT, CARD, BANKTRANSFER)
+            // 🔹 Other payment methods (CARD, BANKTRANSFER, etc.)
             Map<String, Object> payload = new HashMap<>();
             payload.put("tx_ref", tx.getReference());
             payload.put("amount", tx.getAmount());
             payload.put("currency", "NGN");
             payload.put("redirect_url", config.getRedirectUrl());
-            payload.put("customer", Map.of(
-                    "email", user.getEmail(),
-                    "name", user.getFullName()
-            ));
+            payload.put("customer", Map.of("email", user.getEmail(), "name", user.getFullName()));
             payload.put("payment_options", "card,banktransfer,ussd");
-            payload.put("customizations", Map.of(
-                    "title", String.format("WattPay %s Payment", request.getPaymentType()),
-                    "description", tx.getDescription()
-            ));
+            payload.put("customizations", Map.of("title", String.format("WattPay %s Payment", request.getPaymentType()),
+                                                "description", tx.getDescription()));
             payload.put("meta", request.getMetadata());
 
             HttpHeaders headers = new HttpHeaders();
@@ -238,28 +226,28 @@ public class TransactionService {
             headers.setBearerAuth(config.getSecretKey());
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
 
-            ResponseEntity<String> response = restTemplate.postForEntity(
-                    config.getBaseUrl() + "/payments",
-                    entity,
-                    String.class
-            );
+            ResponseEntity<String> response = restTemplate.postForEntity(config.getBaseUrl() + "/payments",
+                    entity, String.class);
 
             JsonNode json = mapper.readTree(response.getBody());
-            if ("success".equals(json.path("status").asText())) {
-                String link = json.path("data").path("link").asText();
-                log.info("✅ Flutterwave {} payment initiated | link={}", request.getPaymentType(), link);
-                return new TransactionResponse(link, reference);
-            } else {
-                throw new RuntimeException("Flutterwave API error: " + json);
+            if (!"success".equalsIgnoreCase(json.path("status").asText())) {
+                throw new CustomException("Flutterwave API error: " + json, HttpStatus.BAD_REQUEST);
             }
 
+            String link = json.path("data").path("link").asText();
+            log.info("✅ Flutterwave {} payment initiated | link={}", request.getPaymentType(), link);
+            return new TransactionResponse(link, reference);
+
+        } catch (CustomException e) {
+            log.error("Payment failed due to business rule", e.getMessage());
+            throw e; // propagate so GlobalExceptionHandler handles it
         } catch (Exception e) {
-            log.error("Payment initiation failed", e);
-            throw new RuntimeException("Error initiating payment: " + e.getMessage());
+            log.error("Payment initiation failed", e.getMessage());
+            throw new CustomException("Error initiating payment: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 
-        
+
     public ResponseEntity<String> handleCallback(String status, String transactionId, String txRef) {
         log.info("⚡️ Payment callback received");
         log.info("➡️ Status: {}", status);

@@ -27,10 +27,10 @@ public class BillerResponse {
         @JsonProperty("description")
         private String description;
 
-        private String categoryname;
-        private String amount;
-        private String fee;
-        private String type;
-        private String label_name;
+        // private String categoryname;
+        // private String amount;
+        // private String fee;
+        // private String type;
+        // private String label_name;
     }
 }

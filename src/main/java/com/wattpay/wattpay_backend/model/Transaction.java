@@ -60,7 +60,6 @@ public class Transaction {
     private LocalDateTime completedAt;
 
     // 🔹 Store JSON metadata as text
-    @Lob
     @Column(columnDefinition = "TEXT")
     private String metadata;
 

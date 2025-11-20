@@ -105,6 +105,10 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         JSONObject res = client.post(url, payload);
 
+        if (res == null) {
+            throw new RuntimeException("Flutterwave returned NULL response. Check API URL or Headers.");
+        }
+
         System.out.println("===payBill res===");
         System.out.println(res);
 

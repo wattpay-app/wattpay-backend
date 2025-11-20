@@ -169,7 +169,7 @@ public class TransactionService {
 
                 BigDecimal newBalance = currentBalance.subtract(request.getAmount());
                 user.setWalletBalance(newBalance);
-                userRepository.saveAndFlush(user); // force update
+                userRepository.saveAndFlush(user);
 
                 log.info("💰 Deducted from wallet | user={} | before={} | after={}", userEmail, currentBalance, newBalance);
 
@@ -183,31 +183,48 @@ public class TransactionService {
 
                 BillPaymentResponse billResponse = flutterwaveService.payBill(billReq);
 
-                if (billResponse == null || !"success".equalsIgnoreCase(billResponse.getStatus())) {
-                    throw new CustomException("Bill payment failed: " +
-                            (billResponse != null ? billResponse.getMessage() : "Unknown error"), HttpStatus.BAD_REQUEST);
+                if (billResponse == null) {
+                    throw new CustomException("Bill payment failed: No response from provider", HttpStatus.BAD_REQUEST);
+                }
+
+                // 🔹 Accept both SUCCESS and PENDING
+                String fwStatus = billResponse.getStatus().toLowerCase();
+
+                if (!fwStatus.equals("success") && !fwStatus.equals("pending")) {
+                    throw new CustomException("Bill payment failed: " + billResponse.getMessage(), HttpStatus.BAD_REQUEST);
                 }
 
                 // 🔹 Merge bill response into metadata
                 Map<String, Object> updatedMeta = new HashMap<>(meta);
-                updatedMeta.put("billResponseRaw", billResponse.getRawResponse()); // store raw JSON as string
+                updatedMeta.put("billResponseRaw", billResponse.getRawResponse());
                 updatedMeta.put("billReference", billResponse.getData().getReference());
                 updatedMeta.put("billCode", billResponse.getData().getCode());
                 updatedMeta.put("billAmount", billResponse.getData().getAmount());
                 updatedMeta.put("billStatus", billResponse.getStatus());
                 updatedMeta.put("billMessage", billResponse.getMessage());
+                updatedMeta.put("txRef", billResponse.getData().getTx_ref());
 
                 String metaJson = mapper.writeValueAsString(updatedMeta);
 
                 tx.setMetadata(metaJson);
-                tx.setStatus(TransactionStatus.SUCCESS);
+
+                // 🔥 Set transaction status appropriately
+                if (fwStatus.equals("success")) {
+                    tx.setStatus(TransactionStatus.SUCCESS);
+                } else {
+                    tx.setStatus(TransactionStatus.PENDING); // Flutterwave will callback later
+                }
+
                 tx.setProviderReference(billResponse.getData().getTx_ref());
                 tx.setUpdatedAt(LocalDateTime.now());
                 transactionRepository.saveAndFlush(tx);
 
-                log.info("✅ WALLET payment processed | user={} | ref={} | newBalance={}", userEmail, reference, newBalance);
-                return new TransactionResponse(tx.getStatus().name(), reference);
+                log.info("⚡ WALLET payment processed | user={} | ref={} | fwStatus={}", userEmail, reference, fwStatus);
+
+                return new TransactionResponse(tx.getStatus().name(), billResponse.getData().getTx_ref());
             }
+
+
 
             // 🔹 Other payment methods (CARD, BANKTRANSFER, etc.)
             Map<String, Object> payload = new HashMap<>();

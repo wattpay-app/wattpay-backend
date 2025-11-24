@@ -6,6 +6,7 @@ import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveService;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.*;
+import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse.CheckPaymentData;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 
@@ -194,7 +195,7 @@ public class FlutterwaveController {
      * Check the status of a bill payment
      */
     @GetMapping("/status/{reference}")
-    public Object checkPaymentStatus(@PathVariable String reference) throws IOException {
+    public CheckPaymentResponse checkPaymentStatus(@PathVariable String reference) throws IOException {
         return service.checkPaymentStatus(reference);
     }
 }

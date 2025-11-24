@@ -13,6 +13,7 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillStatusResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillValidateRequest;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillValidateResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillerResponse;
+import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -146,9 +147,18 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
 
 
+    // @Override
+    // public Object checkPaymentStatus(String reference) throws IOException {
+    //     JSONObject res = client.get("/bills/" + reference + "?verbose=1");
+    //     return res.toString();
+    // }
+
     @Override
-    public Object checkPaymentStatus(String reference) throws IOException {
-        JSONObject res = client.get("/bills/" + reference + "?verbose=1");
-        return res.toString();
+    public CheckPaymentResponse checkPaymentStatus(String txRef) throws IOException {
+        String url = "/bills/" + txRef + "?verbose=1";
+        JSONObject response = client.get(url);
+
+        return mapper.readValue(response.toString(), CheckPaymentResponse.class);
     }
+
 }

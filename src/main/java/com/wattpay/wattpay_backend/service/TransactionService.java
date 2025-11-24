@@ -13,16 +13,13 @@ import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveService;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentRequest;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillStatusResponse;
-import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillStatusResponse.DataObj;
-import com.wattpay.wattpay_backend.provider.providus.dto.PaymentResponse;
+import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -31,8 +28,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -42,6 +37,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+
 
 @Slf4j
 @Service
@@ -57,75 +55,6 @@ public class TransactionService {
     @Autowired
     FlutterwaveService flutterwaveService;
 
-
-    // public TransactionResponse initiatePayment(String userEmail, TransactionRequest request) {
-    //     try {
-    //         String reference = UUID.randomUUID().toString();
-    //         var user = userRepository.findByEmail(userEmail)
-    //                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + userEmail));
-    //         TransactionType transactionType;
-
-    //         if (request.getPaymentType() != null && request.getPaymentType().equalsIgnoreCase("TOPUP")) {
-    //             transactionType = TransactionType.CREDIT;
-    //         } else {
-    //             transactionType = TransactionType.DEBIT;
-    //         }
-
-
-    //         Transaction tx = new Transaction();
-    //         tx.setAmount(request.getAmount());
-    //         tx.setDescription(request.getDescription());
-    //         tx.setReference(reference);
-    //         tx.setProvider("FLUTTERWAVE");
-    //         tx.setStatus(TransactionStatus.PENDING);
-    //         tx.setUser(user);
-    //         tx.setPaymentType(request.getPaymentType().toUpperCase());
-    //         tx.setType(transactionType);
-    //         tx.setCreatedAt(LocalDateTime.now());
-    //         transactionRepository.save(tx);
-
-    //         // Build payment payload
-    //         Map<String, Object> payload = new HashMap<>();
-    //         payload.put("tx_ref", tx.getReference());
-    //         payload.put("amount", tx.getAmount());
-    //         payload.put("currency", "NGN");
-    //         payload.put("redirect_url", config.getRedirectUrl());
-    //         payload.put("customer", Map.of(
-    //                 "email", user.getEmail(),
-    //                 "name", user.getFullName()
-    //         ));
-    //         payload.put("payment_options", "card,banktransfer,ussd");
-    //         payload.put("customizations", Map.of(
-    //                 "title", "WattPay Transaction",
-    //                 "description", tx.getDescription()
-    //         ));
-
-    //         // Call Flutterwave API
-    //         HttpHeaders headers = new HttpHeaders();
-    //         headers.setContentType(MediaType.APPLICATION_JSON);
-    //         headers.setBearerAuth(config.getSecretKey());
-    //         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
-
-    //         ResponseEntity<String> response = restTemplate.postForEntity(
-    //                 config.getBaseUrl() + "/payments",
-    //                 entity,
-    //                 String.class
-    //         );
-
-    //         JsonNode json = mapper.readTree(response.getBody());
-    //         if ("success".equals(json.path("status").asText())) {
-    //             String link = json.path("data").path("link").asText();
-    //             return new TransactionResponse(link, reference);
-    //         } else {
-    //             throw new RuntimeException("Flutterwave API error: " + json);
-    //         }
-
-    //     } catch (Exception e) {
-    //         log.error("Payment initiation failed", e);
-    //         throw new RuntimeException("Error initiating payment: " + e.getMessage());
-    //     }
-    // }
-    
 
     @Transactional
     public TransactionResponse initiatePayment(String userEmail, TransactionRequest request) {
@@ -384,5 +313,112 @@ public class TransactionService {
         transactionRepository.save(transaction);
     }
 
+
+    public Map<String, Object> checkPaymentStatus(String txRef) {
+        Map<String, Object> response = new HashMap<>();
+        try {
+
+            // 🔎 Fetch Transaction
+            Transaction tx = transactionRepository.findByProviderReference(txRef)
+                    .orElseThrow(() -> new RuntimeException("Transaction not found: " + txRef));
+
+            // 🔎 Call Flutterwave to verify status
+            CheckPaymentResponse fw = flutterwaveService.checkPaymentStatus(txRef);
+
+            String providerStatus = fw.getData().getStatus();  // "successful", "failed", "pending"
+            String token = fw.getData().getExtra();
+
+            // Convert FW data → JSON string
+            ObjectMapper mapper = new ObjectMapper();
+            String fwMetadataJson = mapper.writeValueAsString(fw.getData());
+            response.put("metadata", fwMetadataJson);
+
+            // new metadata to add
+            Map<String, Object> newMeta = Map.of(
+                    "fw_status", providerStatus,
+                    "fw_amount", fw.getData().getAmount(),
+                    "fw_token", token,
+                    "fw_raw", fw.getData()   // optional: store full FW data object
+            );
+
+            // -----------------------
+            // MERGE METADATA
+            // -----------------------
+            Map<String, Object> existingMeta = new HashMap<>();
+
+            try {
+                if (tx.getMetadata() != null) {
+                    existingMeta = mapper.readValue(tx.getMetadata(), new TypeReference<>() {});
+                }
+            } catch (Exception e) {
+                // safely ignore and start fresh
+                existingMeta = new HashMap<>();
+            }
+
+            // merge (existing values stay unless overridden)
+            existingMeta.putAll(newMeta);
+
+            // write back as JSON
+            String updatedJson = mapper.writeValueAsString(existingMeta);
+            tx.setMetadata(updatedJson);
+
+
+            // ⬇️ Always update metadata, even when status is pending
+            // tx.setMetadata(fwMetadataJson);
+            tx.setUpdatedAt(LocalDateTime.now());
+            response.put("txRef", txRef);
+            response.put("providerStatus", providerStatus);
+            response.put("token", token);
+
+            // ------------------------------
+            // 🔥 Successful
+            // ------------------------------
+            if (providerStatus.equals("successful") || providerStatus.equals("completed")) {
+
+                if (!tx.getStatus().equals(TransactionStatus.SUCCESS)) {
+                    tx.setStatus(TransactionStatus.SUCCESS);
+                    tx.setProviderReference(txRef);
+                    tx.setCompletedAt(LocalDateTime.now());
+
+                    // 🔸 TOPUP: add wallet credit
+                    if (tx.getPaymentType().equalsIgnoreCase("TOPUP")) {
+                        User user = tx.getUser();
+                        BigDecimal newBalance = user.getWalletBalance().add(tx.getAmount());
+                        user.setWalletBalance(newBalance);
+                        userRepository.save(user);
+                    }
+
+                    transactionRepository.save(tx);
+                }
+
+                response.put("status", "SUCCESS");
+                return response;
+            }
+
+            // ------------------------------
+            // 🔥 Failed
+            // ------------------------------
+            if (providerStatus.equals("failed")) {
+
+                tx.setStatus(TransactionStatus.FAILED);
+                tx.setUpdatedAt(LocalDateTime.now());
+                transactionRepository.save(tx);
+
+                response.put("status", "FAILED");
+                return response;
+            }
+
+            // ------------------------------
+            // 🔥 Pending
+            // ------------------------------
+            response.put("status", "PENDING");
+            return response;
+
+        } catch (Exception e) {
+            response.put("status", "ERROR");
+            response.put("message", e.getMessage());
+            return response;
+        }
+    }
 
 }

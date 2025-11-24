@@ -64,4 +64,10 @@ public class TransactionController {
         transactionService.markAsCancelled(txRef);
         return ResponseEntity.ok(Map.of("status", "cancelled"));
     }
+
+    @GetMapping("/check-status/{txRef}")
+    public ResponseEntity<?> checkPaymentStatus(@PathVariable String txRef) {
+        return ResponseEntity.ok(transactionService.checkPaymentStatus(txRef));
+    }
+
 }

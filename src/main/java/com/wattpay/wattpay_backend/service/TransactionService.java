@@ -314,111 +314,268 @@ public class TransactionService {
     }
 
 
+    // public Map<String, Object> checkPaymentStatus(String txRef) {
+    //     Map<String, Object> response = new HashMap<>();
+    //     try {
+
+    //         // 🔎 Fetch Transaction
+    //         Transaction tx = transactionRepository.findByProviderReference(txRef)
+    //                 .orElseThrow(() -> new RuntimeException("Transaction not found: " + txRef));
+
+    //         // 🔎 Call Flutterwave to verify status
+    //         CheckPaymentResponse fw = flutterwaveService.checkPaymentStatus(txRef);
+
+    //         String providerStatus = fw.getData().getStatus();  // "successful", "failed", "pending"
+    //         String token = fw.getData().getExtra();
+
+    //         // Convert FW data → JSON string
+    //         ObjectMapper mapper = new ObjectMapper();
+    //         String fwMetadataJson = mapper.writeValueAsString(fw.getData());
+    //         response.put("metadata", fwMetadataJson);
+
+    //         // new metadata to add
+    //         Map<String, Object> newMeta = Map.of(
+    //                 "fw_status", providerStatus,
+    //                 "fw_amount", fw.getData().getAmount(),
+    //                 "extra", token,
+    //                 "fw_raw", fw.getData()   // optional: store full FW data object
+    //         );
+
+    //         // -----------------------
+    //         // MERGE METADATA
+    //         // -----------------------
+    //         Map<String, Object> existingMeta = new HashMap<>();
+
+    //         try {
+    //             if (tx.getMetadata() != null) {
+    //                 existingMeta = mapper.readValue(tx.getMetadata(), new TypeReference<>() {});
+    //             }
+    //         } catch (Exception e) {
+    //             // safely ignore and start fresh
+    //             existingMeta = new HashMap<>();
+    //         }
+
+    //         // merge (existing values stay unless overridden)
+    //         existingMeta.putAll(newMeta);
+
+    //         // write back as JSON
+    //         String updatedJson = mapper.writeValueAsString(existingMeta);
+    //         tx.setMetadata(updatedJson);
+
+
+    //         // ⬇️ Always update metadata, even when status is pending
+    //         // tx.setMetadata(fwMetadataJson);
+    //         tx.setUpdatedAt(LocalDateTime.now());
+    //         response.put("txRef", txRef);
+    //         response.put("providerStatus", providerStatus);
+    //         response.put("token", token);
+
+    //         // ------------------------------
+    //         // 🔥 Successful
+    //         // ------------------------------
+    //         if (providerStatus.equals("successful") || providerStatus.equals("completed")) {
+
+    //             if (!tx.getStatus().equals(TransactionStatus.SUCCESS)) {
+    //                 tx.setStatus(TransactionStatus.SUCCESS);
+    //                 tx.setProviderReference(txRef);
+    //                 tx.setCompletedAt(LocalDateTime.now());
+
+    //                 // 🔸 TOPUP: add wallet credit
+    //                 if (tx.getPaymentType().equalsIgnoreCase("TOPUP")) {
+    //                     User user = tx.getUser();
+    //                     BigDecimal newBalance = user.getWalletBalance().add(tx.getAmount());
+    //                     user.setWalletBalance(newBalance);
+    //                     userRepository.save(user);
+    //                 }
+
+    //                 transactionRepository.save(tx);
+    //             }
+
+    //             response.put("status", "SUCCESS");
+    //             return response;
+    //         }
+
+    //         // ------------------------------
+    //         // 🔥 Failed
+    //         // ------------------------------
+    //         if (providerStatus.equals("failed")) {
+
+    //             tx.setStatus(TransactionStatus.FAILED);
+    //             tx.setUpdatedAt(LocalDateTime.now());
+    //             transactionRepository.save(tx);
+
+    //             response.put("status", "FAILED");
+    //             return response;
+    //         }
+
+    //         // ------------------------------
+    //         // 🔥 Pending
+    //         // ------------------------------
+    //         response.put("status", "PENDING");
+    //         return response;
+
+    //     } catch (Exception e) {
+    //         response.put("status", "ERROR");
+    //         response.put("message", e.getMessage());
+    //         return response;
+    //     }
+    // }
+
+
+
     public Map<String, Object> checkPaymentStatus(String txRef) {
         Map<String, Object> response = new HashMap<>();
-        try {
+        System.out.println("---- CHECK PAYMENT STATUS START ----");
+        System.out.println("[INPUT] txRef = " + txRef);
 
+        try {
+            // ===============================
             // 🔎 Fetch Transaction
+            // ===============================
+            System.out.println("[DB] Fetching transaction with providerReference: " + txRef);
+
             Transaction tx = transactionRepository.findByProviderReference(txRef)
                     .orElseThrow(() -> new RuntimeException("Transaction not found: " + txRef));
 
-            // 🔎 Call Flutterwave to verify status
+            // System.out.println("[DB] Transaction found: ID=" + tx.getId() +
+            //         " Status=" + tx.getStatus() +
+            //         " PaymentType=" + tx.getPaymentType());
+
+
+            // ===============================
+            // 🔎 Call Flutterwave
+            // ===============================
+            System.out.println("[FW] Calling Flutterwave checkPaymentStatus...");
+
             CheckPaymentResponse fw = flutterwaveService.checkPaymentStatus(txRef);
 
-            String providerStatus = fw.getData().getStatus();  // "successful", "failed", "pending"
+            System.out.println("[FW] Response received:");
+            System.out.println("     Status=" + fw.getData().getStatus());
+            System.out.println("     Extra(Token)=" + fw.getData().getExtra());
+            System.out.println("     Amount=" + fw.getData().getAmount());
+
+
+            String providerStatus = fw.getData().getStatus();
             String token = fw.getData().getExtra();
 
-            // Convert FW data → JSON string
+
+            // ===============================
+            // 🔎 METADATA MERGE
+            // ===============================
+            System.out.println("[META] Merging metadata...");
+
             ObjectMapper mapper = new ObjectMapper();
-            String fwMetadataJson = mapper.writeValueAsString(fw.getData());
-            response.put("metadata", fwMetadataJson);
-
-            // new metadata to add
-            Map<String, Object> newMeta = Map.of(
-                    "fw_status", providerStatus,
-                    "fw_amount", fw.getData().getAmount(),
-                    "fw_token", token,
-                    "fw_raw", fw.getData()   // optional: store full FW data object
-            );
-
-            // -----------------------
-            // MERGE METADATA
-            // -----------------------
             Map<String, Object> existingMeta = new HashMap<>();
 
             try {
                 if (tx.getMetadata() != null) {
                     existingMeta = mapper.readValue(tx.getMetadata(), new TypeReference<>() {});
+                    // System.out.println("[META] Existing metadata loaded: " + existingMeta);
+                } else {
+                    System.out.println("[META] No existing metadata.");
                 }
-            } catch (Exception e) {
-                // safely ignore and start fresh
-                existingMeta = new HashMap<>();
+            } catch (Exception ex) {
+                System.out.println("[META] Failed to parse existing metadata. Starting fresh.");
+                ex.printStackTrace();
             }
 
-            // merge (existing values stay unless overridden)
+            Map<String, Object> newMeta = Map.of(
+                    "fw_status", providerStatus,
+                    "fw_amount", fw.getData().getAmount(),
+                    "extra", token,
+                    "fw_raw", fw.getData()
+            );
+
+            System.out.println("[META] New metadata to merge: " + newMeta);
+
             existingMeta.putAll(newMeta);
-
-            // write back as JSON
             String updatedJson = mapper.writeValueAsString(existingMeta);
+
             tx.setMetadata(updatedJson);
-
-
-            // ⬇️ Always update metadata, even when status is pending
-            // tx.setMetadata(fwMetadataJson);
             tx.setUpdatedAt(LocalDateTime.now());
+
+            // System.out.println("[META] Final merged metadata: " + updatedJson);
+
+
             response.put("txRef", txRef);
             response.put("providerStatus", providerStatus);
             response.put("token", token);
 
-            // ------------------------------
-            // 🔥 Successful
-            // ------------------------------
+
+            // ===============================
+            // SUCCESSFUL PAYMENT
+            // ===============================
             if (providerStatus.equals("successful") || providerStatus.equals("completed")) {
+                System.out.println("[STATUS] Payment is successful.");
 
                 if (!tx.getStatus().equals(TransactionStatus.SUCCESS)) {
+                    System.out.println("[DB] Updating transaction to SUCCESS status...");
+
                     tx.setStatus(TransactionStatus.SUCCESS);
                     tx.setProviderReference(txRef);
                     tx.setCompletedAt(LocalDateTime.now());
 
-                    // 🔸 TOPUP: add wallet credit
+
+                    // WALLET TOPUP HANDLER
                     if (tx.getPaymentType().equalsIgnoreCase("TOPUP")) {
                         User user = tx.getUser();
+
+                        System.out.println("[WALLET] Current Balance = " + user.getWalletBalance());
                         BigDecimal newBalance = user.getWalletBalance().add(tx.getAmount());
+                        System.out.println("[WALLET] New Balance = " + newBalance);
+
                         user.setWalletBalance(newBalance);
                         userRepository.save(user);
+
+                        System.out.println("[WALLET] Wallet updated successfully.");
                     }
 
                     transactionRepository.save(tx);
+                    System.out.println("[DB] Transaction saved (SUCCESS).");
                 }
 
                 response.put("status", "SUCCESS");
+                System.out.println("---- CHECK PAYMENT STATUS END: SUCCESS ----");
                 return response;
             }
 
-            // ------------------------------
-            // 🔥 Failed
-            // ------------------------------
+
+            // ===============================
+            // FAILED PAYMENT
+            // ===============================
             if (providerStatus.equals("failed")) {
+
+                System.out.println("[STATUS] Payment FAILED. Updating DB...");
 
                 tx.setStatus(TransactionStatus.FAILED);
                 tx.setUpdatedAt(LocalDateTime.now());
                 transactionRepository.save(tx);
 
+                System.out.println("[DB] Transaction saved (FAILED).");
+
                 response.put("status", "FAILED");
                 return response;
             }
 
-            // ------------------------------
-            // 🔥 Pending
-            // ------------------------------
+
+            // ===============================
+            // PENDING PAYMENT
+            // ===============================
+            System.out.println("[STATUS] Payment still PENDING.");
             response.put("status", "PENDING");
+
             return response;
 
+
         } catch (Exception e) {
+            System.out.println("---- ERROR in checkPaymentStatus ----");
+            e.printStackTrace(); // PRINT FULL STACK TRACE
+
             response.put("status", "ERROR");
             response.put("message", e.getMessage());
             return response;
         }
     }
+
 
 }

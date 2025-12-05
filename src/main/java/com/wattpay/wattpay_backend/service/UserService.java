@@ -54,6 +54,7 @@ public class UserService {
                 .phone(user.getPhone())
                 .profileImageUrl(user.getProfileImageUrl())
                 .walletBalance(user.getWalletBalance())
+                .fwCustomerId(user.getFwCustomerId())
                 .isVerified(user.isVerified()) // ✅ boolean getter
                 .createdAt(user.getCreatedAt() != null ? user.getCreatedAt().toString() : null) // ✅ convert to String
                 // .transactions(

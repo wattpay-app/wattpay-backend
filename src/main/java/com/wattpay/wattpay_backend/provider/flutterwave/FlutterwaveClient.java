@@ -3,79 +3,112 @@ package com.wattpay.wattpay_backend.provider.flutterwave;
 import org.json.JSONObject;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
-import reactor.core.publisher.Mono;
 
-import java.io.IOException;
+import java.util.Map;
 
 @Component
 public class FlutterwaveClient {
 
-    private final WebClient webClient;
+    private final WebClient testClient;
+    private final WebClient liveClient;
+    private final WebClient expClient;
 
-    public FlutterwaveClient(WebClient flutterwaveWebClient) {
-        this.webClient = flutterwaveWebClient;
+    public FlutterwaveClient(
+            WebClient testClient,
+            WebClient liveClient,
+            WebClient expClient
+    ) {
+        this.testClient = testClient;
+        this.liveClient = liveClient;
+        this.expClient = expClient;
     }
 
-    /**
-     * Make a GET request to Flutterwave API
-     */
-    public JSONObject get(String endpoint) throws IOException {
-        String response = webClient.get()
-                .uri(endpoint)
+    private WebClient pickClient(FlutterwaveEnvironment env) {
+        return switch (env) {
+            case TEST -> testClient;
+            case LIVE -> liveClient;
+            case EXPERIENCE -> expClient;
+        };
+    }
+
+    /* -------------------------------------------------------------
+     *  INTERNAL: Apply dynamic headers safely for ANY request type
+     * ------------------------------------------------------------- */
+    private WebClient.RequestHeadersSpec<?> applyHeaders(
+            WebClient.RequestHeadersSpec<?> request,
+            Map<String, String> headers
+    ) {
+        if (headers != null) {
+            request.headers(httpHeaders -> {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    httpHeaders.set(entry.getKey(), entry.getValue());
+                }
+            });
+        }
+        return request;
+    }
+
+    /* -------------------------------------------------------------
+     *  GET with optional headers
+     * ------------------------------------------------------------- */
+    public JSONObject get(String url, Map<String, String> headers, FlutterwaveEnvironment env) {
+        String response = applyHeaders(
+                pickClient(env).get().uri(url),
+                headers
+        )
                 .retrieve()
                 .bodyToMono(String.class)
-                .block(); // blocking call to maintain compatibility with your service
+                .block();
+
         return new JSONObject(response);
     }
 
-    /**
-     * Make a POST request to Flutterwave API
-     */
-    // public JSONObject post(String endpoint, JSONObject payload) throws IOException {
-    //     String response = webClient.post()
-    //             .uri(endpoint)
-    //             .bodyValue(payload.toString())
-    //             .retrieve()
-    //             .bodyToMono(String.class)
-    //             .block(); // blocking call
-    //     return new JSONObject(response);
-    // }
-
-    public JSONObject post(String endpoint, JSONObject payload) throws IOException {
-        try {
-            String response = webClient.post()
-                    .uri(endpoint)
-                    .bodyValue(payload.toString())
-                    .retrieve()
-                    .onStatus(
-                            status -> status.is4xxClientError() || status.is5xxServerError(),
-                            clientResponse -> clientResponse.bodyToMono(String.class)
-                                    .flatMap(errorBody -> {
-                                        System.out.println("===Flutterwave ERROR Response===");
-                                        System.out.println(errorBody);
-                                        return Mono.error(new RuntimeException(errorBody));
-                                    })
-                    )
-                    .bodyToMono(String.class)
-                    .block();
-
-            System.out.println("===Flutterwave SUCCESS Response===");
-            System.out.println(response);
-
-            return new JSONObject(response);
-
-        } catch (Exception ex) {
-
-            System.out.println("===Flutterwave Exception Raw Body===");
-            System.out.println(ex.getMessage());
-
-            // Try converting the error body to JSON
-            try {
-                return new JSONObject(ex.getMessage());
-            } catch (Exception e) {
-                throw new IOException("Flutterwave request failed: " + ex.getMessage());
-            }
-        }
+    // Backward-compatible GET without headers
+    public JSONObject get(String url, FlutterwaveEnvironment env) {
+        return get(url, null, env);
     }
 
+    /* -------------------------------------------------------------
+     *  POST with optional headers
+     * ------------------------------------------------------------- */
+    public JSONObject post(String url, JSONObject payload, Map<String, String> headers, FlutterwaveEnvironment env) {
+        String response = applyHeaders(
+                pickClient(env).post()
+                        .uri(url)
+                        .bodyValue(payload.toString()),
+                headers
+        )
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+
+        return new JSONObject(response);
+    }
+
+    // Backward-compatible POST without custom headers
+    public JSONObject post(String url, JSONObject payload, FlutterwaveEnvironment env) {
+        return post(url, payload, null, env);
+    }
+
+    /* -------------------------------------------------------------
+     *  PUT with optional headers
+     * ------------------------------------------------------------- */
+    public JSONObject put(String url, JSONObject payload, Map<String, String> headers, FlutterwaveEnvironment env) {
+        String response = applyHeaders(
+                pickClient(env).put()
+                        .uri(url)
+                        .bodyValue(payload.toString()),
+                headers
+        )
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+
+        return new JSONObject(response);
+    }
+
+    // Backward-compatible PUT without headers
+    public JSONObject put(String url, JSONObject payload, FlutterwaveEnvironment env) {
+        return put(url, payload, null, env);
+    }
 }

@@ -16,5 +16,6 @@ public class UserProfileDTO {
     private BigDecimal walletBalance;
     private Boolean isVerified;
     private String createdAt;
+    private String fwCustomerId;
     private List<TransactionDTO> transactions;
 }

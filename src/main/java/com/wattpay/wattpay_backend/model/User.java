@@ -30,6 +30,9 @@ public class User {
     private String phone;
     private String profileImageUrl;
 
+    @Column(unique = true)
+    private String fwCustomerId; // Flutterwave Customer ID
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
         name = "user_roles",

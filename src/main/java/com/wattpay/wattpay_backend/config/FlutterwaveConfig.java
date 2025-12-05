@@ -22,4 +22,7 @@ public class FlutterwaveConfig {
 
     @Value("${flutterwave.base-url}")
     private String baseUrl;
+
+    @Value("${flutterwave.encryption-key}")
+    private String encryptionKey;
 }

@@ -67,7 +67,11 @@ flutterwave:
   secret: ${FLW_SECRET_KEY_TEST}
   redirect-url: https://e-citizen.ng:9011/api/transactions/callback
   bill-redirect-url: https://e-citizen.ng:9011/api/transactions/bill-callback
-  base-url: https://api.flutterwave.com/v3
+  base-url: https://developersandbox-api.flutterwave.com
+  client-id: ${FLW_CLIENT_ID_TEST}
+  client-secret: ${FLW_CLIENT_SECRET_TEST}
+  encryption-key: ${FLW_ENCRYPTION_KEY_TEST}
+
 
 file:
   upload-dir: uploads/profile_photos

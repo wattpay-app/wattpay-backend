@@ -1,9 +1,11 @@
 package com.wattpay.wattpay_backend.provider.flutterwave;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wattpay.wattpay_backend.config.FlutterwaveConfig;
 import com.wattpay.wattpay_backend.provider.base.FlutterwaveBillProviderClient;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillCategoryResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillItemResponse;
@@ -15,29 +17,38 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillValidateResponse
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillerResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
 
+import lombok.extern.slf4j.Slf4j;
+
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+@Slf4j
 @Service
 public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
     private final FlutterwaveClient client;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final FlutterwaveConfig config;
 
-    public FlutterwaveService(FlutterwaveClient client) {
+    public FlutterwaveService(FlutterwaveClient client, FlutterwaveConfig config) {
         this.client = client;
+        this.config = config;
     }
 
     @Override
     public BillCategoryResponse getCategories() throws IOException {
-        JSONObject res = client.get("/top-bill-categories?country=NG");
+        JSONObject res = client.get("/top-bill-categories?country=NG", FlutterwaveEnvironment.LIVE);
         return mapper.readValue(res.toString(), BillCategoryResponse.class);
     }
 
     @Override
     public BillerResponse getBillers(String category, String country) throws IOException {
         String url = String.format("/bills/%s/billers?country=%s", category, country);
-        JSONObject res = client.get(url);
+        JSONObject res = client.get(url, FlutterwaveEnvironment.LIVE);
 
         System.out.println("===getBillers res===");
         System.out.println(res);
@@ -50,12 +61,11 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     @Override
     public BillItemResponse getBillItems(String billerCode) throws IOException {
         String url = String.format("/billers/%s/items", billerCode);
-        JSONObject res = client.get(url);
+        JSONObject res = client.get(url, FlutterwaveEnvironment.LIVE);
 
         ObjectMapper mapper = new ObjectMapper();
         return mapper.readValue(res.toString(), BillItemResponse.class);
     }
-
 
     @Override
     public BillValidateResponse validateCustomer(BillValidateRequest request) throws IOException {
@@ -68,7 +78,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         System.out.println("===url===");
         System.out.println(url);
 
-        JSONObject res = client.get(url);
+        JSONObject res = client.get(url, FlutterwaveEnvironment.LIVE);
 
         System.out.println("===validateCustomer res===");
         System.out.println(res);
@@ -76,8 +86,6 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         ObjectMapper mapper = new ObjectMapper();
         return mapper.readValue(res.toString(), BillValidateResponse.class);
     }
-
-
 
     @Override
     public BillPaymentResponse payBill(BillPaymentRequest req) throws IOException {
@@ -104,7 +112,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         System.out.println("===payBill payload===");
         System.out.println(payload);
 
-        JSONObject res = client.post(url, payload);
+        JSONObject res = client.post(url, payload, FlutterwaveEnvironment.LIVE);
 
         if (res == null) {
             throw new RuntimeException("Flutterwave returned NULL response. Check API URL or Headers.");
@@ -136,7 +144,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         System.out.println("===verifyBillStatus url===");
         System.out.println(url);
 
-        JSONObject res = client.get(url);
+        JSONObject res = client.get(url, FlutterwaveEnvironment.LIVE);
 
         System.out.println("===verifyBillStatus res===");
         System.out.println(res);
@@ -156,9 +164,342 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     @Override
     public CheckPaymentResponse checkPaymentStatus(String txRef) throws IOException {
         String url = "/bills/" + txRef + "?verbose=1";
-        JSONObject response = client.get(url);
+        JSONObject response = client.get(url, FlutterwaveEnvironment.LIVE);
 
         return mapper.readValue(response.toString(), CheckPaymentResponse.class);
     }
 
+    
+    /**
+     * Create a Flutterwave customer and return FW Customer ID
+     */
+    public String createCustomer(String fullName, String email, String phone) throws Exception {
+
+        // === NAME PROCESSING ===
+        String[] nameParts = (fullName != null) ? fullName.trim().split("\\s+") : new String[]{""};
+        String firstName = nameParts.length > 0 ? nameParts[0] : "";
+        String lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : "";
+
+        // Middle name rules
+        String middleName = "";
+        if (nameParts.length > 2) {
+            middleName = nameParts[1].replaceAll("[^a-zA-Z\\s,.'-]", "").trim();
+            if (middleName.length() < 2) {
+                middleName = null; // remove entirely
+            }
+        } else {
+            middleName = null;
+        }
+
+        // === PHONE PROCESSING ===
+        String cleanedPhone = phone != null ? phone.replaceAll("\\D", "") : "";
+
+        // Nigerian numbers: remove leading zero if 11 digits
+        if (cleanedPhone.startsWith("0") && cleanedPhone.length() == 11) {
+            cleanedPhone = cleanedPhone.substring(1); // now 10 digits
+        }
+
+        // If still invalid (<7 or >10 digits) → fallback safe
+        if (cleanedPhone.length() < 7 || cleanedPhone.length() > 10) {
+            cleanedPhone = "0000000";
+        }
+
+        // === PAYLOAD ===
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("email", email);
+
+        Map<String, Object> nameMap = new HashMap<>();
+        nameMap.put("first", firstName);
+        nameMap.put("last", lastName);
+        if (middleName != null) nameMap.put("middle", middleName);
+        payload.put("name", nameMap);
+
+        Map<String, Object> phoneMap = new HashMap<>();
+        phoneMap.put("country_code", "234");
+        phoneMap.put("number", cleanedPhone);
+        payload.put("phone", phoneMap);
+
+        // === HEADERS ===
+        String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+        String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Content-Type", "application/json");
+        headers.put("accept", "application/json");
+        headers.put("X-Trace-Id", traceId);
+        headers.put("X-Idempotency-Key", idempotencyKey);
+
+        // === REQUEST ===
+        JSONObject res = client.post("/customers", new JSONObject(payload), headers, FlutterwaveEnvironment.EXPERIENCE);
+
+        if (!"success".equalsIgnoreCase(res.optString("status"))) {
+            throw new RuntimeException("Flutterwave create-customer error: " + res.toString());
+        }
+
+        return res.getJSONObject("data").getString("id");
+    }
+
+    public List<Map<String, Object>> fetchUssdBanks() {
+        try {
+            String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+
+            // Build headers
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+            headers.put("X-Trace-Id", traceId);
+
+            // Call Flutterwave API
+            JSONObject response = client.get("/banks?country=NG", headers, FlutterwaveEnvironment.EXPERIENCE);
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to fetch USSD banks: " + response);
+            }
+
+            JSONArray array = response.optJSONArray("data");
+            if (array == null) return List.of();
+
+            List<Map<String, Object>> banks = new ArrayList<>();
+
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject obj = array.getJSONObject(i);
+
+                Map<String, Object> bank = new HashMap<>();
+                bank.put("id", obj.optString("id"));
+                bank.put("code", obj.optString("code"));
+                bank.put("name", obj.optString("name"));
+
+                banks.add(bank);
+            }
+
+            return banks;
+
+        } catch (Exception e) {
+            throw new RuntimeException("Error fetching USSD banks: " + e.getMessage());
+        }
+    }
+
+
+    public Map<String, Object> createUssdPaymentMethod(String accountBank) {
+        try {
+            String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+            String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+            JSONObject body = new JSONObject();
+            body.put("type", "ussd");
+
+            JSONObject ussd = new JSONObject();
+            ussd.put("account_bank", accountBank);
+            body.put("ussd", ussd);
+
+            // Headers
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+            headers.put("X-Trace-Id", traceId);
+            headers.put("X-Idempotency-Key", idempotencyKey);
+
+            // Call Flutterwave API
+            JSONObject response = client.post("/payment-methods", body, headers, FlutterwaveEnvironment.EXPERIENCE);
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to create USSD payment method: " + response);
+            }
+
+            return response.getJSONObject("data").toMap();
+        } catch (Exception e) {
+            throw new RuntimeException("Error creating USSD payment method: " + e.getMessage());
+        }
+    }
+
+    
+    public Map<String, Object> createCardPaymentMethod(String customerId, Map<String, Object> payload) {
+        try {
+            log.debug("🔒 Creating card payment method for customerId: {}", customerId);
+            log.debug("🔒 Raw payload: {}", payload);
+
+            String encryptionKey = config.getEncryptionKey();
+
+            log.debug("🔑 Using AES key (masked): {}****{}", encryptionKey.substring(0,4), encryptionKey.substring(encryptionKey.length()-4));
+
+            if (encryptionKey == null || encryptionKey.isEmpty()) {
+                throw new RuntimeException("Flutterwave encryption key is missing");
+            }
+
+            String nonce = EncryptionService.generateNonce(12);
+            log.debug("🔑 Generated nonce: {}", nonce);
+
+            String encryptedCardNumber = EncryptionService.encrypt(payload.get("card_number").toString(), nonce, encryptionKey);
+            String encryptedExpMonth = EncryptionService.encrypt(payload.get("expiry_month").toString(), nonce, encryptionKey);
+            String encryptedExpYear = EncryptionService.encrypt(payload.get("expiry_year").toString(), nonce, encryptionKey);
+            String encryptedCvv = EncryptionService.encrypt(payload.get("cvv").toString(), nonce, encryptionKey);
+
+            log.debug("🔒 Encrypted card details created");
+
+            JSONObject req = new JSONObject();
+            req.put("type", "card");
+
+            JSONObject card = new JSONObject();
+            card.put("encrypted_card_number", encryptedCardNumber);
+            card.put("encrypted_expiry_month", encryptedExpMonth);
+            card.put("encrypted_expiry_year", encryptedExpYear);
+            card.put("encrypted_cvv", encryptedCvv);
+            card.put("nonce", nonce);
+
+            req.put("card", card);
+            req.put("customer", customerId);
+
+            String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+            String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+            Map<String, String> extraHeaders = Map.of(
+                    "X-Trace-Id", traceId,
+                    "X-Idempotency-Key", idempotencyKey
+            );
+
+            log.debug("📤 Sending request to Flutterwave: {} with headers: {}", req, extraHeaders);
+
+            JSONObject response = client.post("/payment-methods", req, extraHeaders, FlutterwaveEnvironment.EXPERIENCE);
+
+            log.debug("📥 Response from Flutterwave: {}", response);
+
+            return response.toMap();
+
+        } catch (Exception ex) {
+            log.error("❌ Failed to create encrypted card payment method", ex);
+            throw new RuntimeException("Failed to create encrypted card payment method: " + ex.getMessage(), ex);
+        }
+    }
+
+
+    public Map<String, Object> createCharge(Map<String, Object> payload) {
+        try {
+            String traceId = (String) payload.get("X-Trace-Id");
+            String idempotencyKey = (String) payload.get("X-Idempotency-Key");
+
+            // Headers
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+            headers.put("X-Trace-Id", traceId);
+            headers.put("X-Idempotency-Key", idempotencyKey);
+
+            JSONObject body = new JSONObject(payload);
+
+            // Call Flutterwave API
+            JSONObject response = client.post("/charges", body, headers, FlutterwaveEnvironment.EXPERIENCE);
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to create charge: " + response);
+            }
+
+            return response.getJSONObject("data").toMap();
+        } catch (Exception e) {
+            throw new RuntimeException("Error creating charge: " + e.getMessage(), e);
+        }
+    }
+
+
+    public Map<String, Object> updateCharge(
+        String chargeId,
+        String traceId,
+        String idempotencyKey,
+        Map<String, Object> payload
+    ) {
+        try {
+            log.debug("🔄 Updating charge {} with payload: {}", chargeId, payload);
+
+            // ====== Build Headers ======
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+            if (traceId != null) headers.put("X-Trace-Id", traceId);
+            if (idempotencyKey != null) headers.put("X-Idempotency-Key", idempotencyKey);
+
+            // ====== Extract authorization block ======
+            Map<String, Object> authorization = (Map<String, Object>) payload.get("authorization");
+            String type = authorization.get("type").toString().toLowerCase();
+
+            log.debug("🔐 Authorization type detected: {}", type);
+
+            // ====== Prepare encrypted PIN if needed ======
+            if (type.equals("pin")) {
+
+                log.debug("🔐 PIN authorization detected, encrypting PIN...");
+
+                // Extract raw PIN from payload
+                Map<String, Object> pinBlock = (Map<String, Object>) authorization.get("pin");
+                String rawPin = pinBlock.get("pin").toString();
+
+                // Get AES key
+                String encryptionKey = config.getEncryptionKey();
+                if (encryptionKey == null || encryptionKey.isEmpty()) {
+                    throw new RuntimeException("Flutterwave encryption key is missing");
+                }
+
+                String nonce = EncryptionService.generateNonce(12);
+                log.debug("🔑 Generated nonce: {}", nonce);
+
+                String encryptedPin = EncryptionService.encrypt(rawPin, nonce, encryptionKey);
+
+                log.debug("🔒 Encrypted pin: {}", encryptedPin);
+
+                // Replace PIN block with encrypted format
+                JSONObject pinJson = new JSONObject();
+                pinJson.put("nonce", nonce);
+                pinJson.put("encrypted_pin", encryptedPin);
+
+                authorization.put("pin", pinJson.toMap());
+            }
+
+            // ====== Convert updated payload to JSON ======
+            JSONObject body = new JSONObject(payload);
+
+            log.debug("📦 Final updateCharge Payload to Flutterwave: {}", body);
+
+            // ====== Execute PUT ======
+            String url = "/charges/" + chargeId;
+            JSONObject response = client.put(url, body, headers, FlutterwaveEnvironment.EXPERIENCE);
+
+            log.debug("📥 Flutterwave updateCharge Response: {}", response);
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to update charge: " + response);
+            }
+
+            return response.getJSONObject("data").toMap();
+
+        } catch (Exception e) {
+            log.error("❌ Error updating charge", e);
+            throw new RuntimeException("Error verifying charge: " + e.getMessage(), e);
+        }
+    }
+
+    
+    public Map<String, Object> verifyCharge(String chargeId, String traceId, String idempotencyKey) {
+        try {
+            // Build headers (same structure as createCharge)
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+
+            if (traceId != null) headers.put("X-Trace-Id", traceId);
+            if (idempotencyKey != null) headers.put("X-Idempotency-Key", idempotencyKey);
+
+            // Prepare URL
+            String url = "/charges/" + chargeId;
+
+            // Call Flutterwave API using the same client
+            JSONObject response = client.get(url, headers, FlutterwaveEnvironment.EXPERIENCE);
+
+            // Validate response
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to verify charge: " + response);
+            }
+
+            // Return the charge data
+            return response.getJSONObject("data").toMap();
+
+        } catch (Exception e) {
+            throw new RuntimeException("Error verifying charge: " + e.getMessage(), e);
+        }
+    }
+
+
+    
 }

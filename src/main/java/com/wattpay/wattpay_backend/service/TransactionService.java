@@ -10,6 +10,7 @@ import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.exception.CustomException;
 import com.wattpay.wattpay_backend.model.*;
 import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveService;
+import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveUtils;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentRequest;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillStatusResponse;
@@ -19,6 +20,8 @@ import com.wattpay.wattpay_backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -31,6 +34,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -576,6 +580,236 @@ public class TransactionService {
             return response;
         }
     }
+
+    
+    @Transactional
+    public String createFwCustomer(User user) {
+        try {
+            // Call FlutterwaveService to create customer
+            String fwCustomerId = flutterwaveService.createCustomer(
+                user.getFullName(),
+                user.getEmail(),
+                user.getPhone()
+            );
+
+            // Save FW Customer ID to DB
+            user.setFwCustomerId(fwCustomerId);
+            userRepository.saveAndFlush(user);
+
+            log.info("✅ FW Customer Created | user={} | fwCustomerId={}", user.getEmail(), fwCustomerId);
+            return fwCustomerId;
+
+        } catch (Exception e) {
+            log.error("❌ Failed to create FW customer", e);
+            throw new RuntimeException("Failed to create FW customer: " + e.getMessage());
+        }
+    }
+
+
+    public List<Map<String, Object>> fetchUssdBanks() {
+        return flutterwaveService.fetchUssdBanks();
+    }
+
+    public Map<String, Object> createFwUssdPaymentMethod(String accountBank) {
+        return flutterwaveService.createUssdPaymentMethod(accountBank);
+    }
+
+    public Map<String, Object> createFwCardPaymentMethod(String customerId, Map<String, Object> payload) {
+        return flutterwaveService.createCardPaymentMethod(customerId, payload);
+    }
+
+
+    public Map<String, Object> createFwCharge(Map<String, Object> payload) {
+        String reference = "WP-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+        String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+        String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+        payload.put("currency", "NGN");
+        payload.put("reference", reference);
+        payload.put("redirect_url", config.getRedirectUrl());
+        payload.put("X-Trace-Id", traceId);
+        payload.put("X-Idempotency-Key", idempotencyKey);
+
+        return flutterwaveService.createCharge(payload);
+    }
+
+    public void saveTransactionFromCharge(User user, Map<String, Object> charge) {
+        try {
+            Transaction tx = new Transaction();
+            tx.setUser(user);
+            tx.setReference((String) charge.get("reference"));
+            tx.setAmount(new BigDecimal(charge.get("amount").toString()));
+            tx.setPaymentType("TOPUP"); // or derive from payment_method_details.type
+            // tx.setPaymentMethod(charge.get("payment_method_details") != null 
+            //                     ? charge.get("payment_method_id").toString() 
+            //                     : "N/A");
+            if (charge.get("payment_method_details") != null && charge.get("payment_method_details") instanceof Map) {
+                Map<String, Object> pmDetails = (Map<String, Object>) charge.get("payment_method_details");
+                tx.setPaymentMethod(pmDetails.getOrDefault("type", "N/A").toString());
+            } else {
+                tx.setPaymentMethod("N/A");
+            }
+
+            tx.setStatus(TransactionStatus.PENDING); // initial status
+            tx.setProvider("Flutterwave");
+            // tx.setPaymentMethod("USSD");
+            tx.setDescription("Wallet Top-up");
+            tx.setProviderReference(charge.get("id") != null ? charge.get("id").toString() : null);
+
+            // Prepare metadata JSON for any extra info
+            Map<String, Object> metadataMap = new HashMap<>();
+            metadataMap.put("next_action", charge.get("next_action"));
+            metadataMap.put("meta", charge.get("meta"));
+            metadataMap.put("X-Trace-Id", charge.get("X-Trace-Id"));
+            metadataMap.put("X-Idempotency-Key", charge.get("X-Idempotency-Key"));
+            metadataMap.put("raw_response", charge); // optional, store full response
+
+            tx.setMetadata(new ObjectMapper().writeValueAsString(metadataMap));
+
+            tx.setCreatedAt(LocalDateTime.now());
+            transactionRepository.save(tx);
+        } catch (Exception e) {
+            // Log the error
+            log.error("Failed to save transaction: {}", e.getMessage());
+        }
+    }
+
+
+    public Map<String, Object> verifyFwPayment(String chargeId, User user) {
+
+        // Find existing transaction by providerReference
+        Transaction tx = transactionRepository
+                .findByProviderReferenceAndUser(chargeId, user)
+                .orElse(null);
+
+        // Extract metadata keys (if available)
+        String traceId = null;
+        String idempotencyKey = null;
+
+        if (tx != null && tx.getMetadata() != null) {
+            try {
+                JsonNode node = new ObjectMapper().readTree(tx.getMetadata());
+                traceId = node.path("X-Trace-Id").asText(null);
+                idempotencyKey = node.path("X-Idempotency-Key").asText(null);
+            } catch (Exception ignored) {}
+        }
+
+        // Call Flutterwave API
+        Map<String, Object> flutterwaveResponse =
+                flutterwaveService.verifyCharge(chargeId, traceId, idempotencyKey);
+
+        // Update transaction (if exists)
+        if (tx != null) {
+            updateTransactionStatus(tx, flutterwaveResponse);
+        }
+
+        return flutterwaveResponse;
+    }
+
+    private void updateTransactionStatus(Transaction tx, Map<String, Object> fw) {
+        try {
+            Map<String, Object> data = (Map<String, Object>) fw.get("data");
+            if (data == null) return;
+
+            String status = (String) data.get("status");
+            String normalizedStatus = status == null ? "" : status.toLowerCase();
+
+            boolean isSuccessStatus = normalizedStatus.equals("successful")
+                    || normalizedStatus.equals("success")
+                    || normalizedStatus.equals("completed")
+                    || normalizedStatus.equals("complete")
+                    || normalizedStatus.equals("succeeded");
+
+            boolean alreadySuccess = tx.getStatus() == TransactionStatus.SUCCESS;
+
+            log.info("🔎 FW Status: {}, Already Success: {}", status, alreadySuccess);
+
+            // -----------------------------------------
+            // 1️⃣ UPDATE TRANSACTION STATUS
+            // -----------------------------------------
+            if (isSuccessStatus) {
+                tx.setStatus(TransactionStatus.SUCCESS);
+                tx.setCompletedAt(LocalDateTime.now());
+            } else if (normalizedStatus.equals("failed")) {
+                tx.setStatus(TransactionStatus.FAILED);
+            } else {
+                tx.setStatus(TransactionStatus.PENDING);
+            }
+
+            // -----------------------------------------
+            // 2️⃣ ADD TO USER WALLET BALANCE (TOPUP ONLY)
+            // -----------------------------------------
+            if (tx.getPaymentType().equalsIgnoreCase("TOPUP")
+                    && isSuccessStatus
+                    && !alreadySuccess) {
+
+                log.info("💰 Crediting wallet: +{}", tx.getAmount());
+
+                User user = tx.getUser();
+                BigDecimal currentBalance = user.getWalletBalance() != null
+                        ? user.getWalletBalance()
+                        : BigDecimal.ZERO;
+
+                BigDecimal newBalance = currentBalance.add(tx.getAmount());
+                user.setWalletBalance(newBalance);
+
+                userRepository.save(user);   // persist wallet update
+
+                log.info("💳 Wallet Updated. Old: {}, New: {}", currentBalance, newBalance);
+            }
+
+            // -----------------------------------------
+            // 3️⃣ UPDATE METADATA
+            // -----------------------------------------
+            Map<String, Object> metadataMap = new ObjectMapper().readValue(
+                    tx.getMetadata(),
+                    Map.class
+            );
+
+            metadataMap.put("verification_response", data);
+
+            tx.setMetadata(new ObjectMapper().writeValueAsString(metadataMap));
+            tx.setUpdatedAt(LocalDateTime.now());
+
+            transactionRepository.save(tx);
+
+        } catch (Exception e) {
+            log.error("❌ Failed updating transaction: {}", e.getMessage());
+        }
+    }
+
+    public Map<String, Object> updateFwCharge(String chargeId, Map<String, Object> payload, User user) {
+
+    try {
+
+        // Find existing transaction by providerReference
+        Transaction tx = transactionRepository
+                .findByProviderReferenceAndUser(chargeId, user)
+                .orElse(null);
+
+        // Extract metadata keys (if available)
+        String traceId = null;
+        String idempotencyKey = null;
+
+        if (tx != null && tx.getMetadata() != null) {
+            try {
+                JsonNode node = new ObjectMapper().readTree(tx.getMetadata());
+                traceId = node.path("X-Trace-Id").asText(null);
+                idempotencyKey = node.path("X-Idempotency-Key").asText(null);
+            } catch (Exception ignored) {}
+        }
+
+        // Call Flutterwave API
+        Map<String, Object> flutterwaveResponse =
+                flutterwaveService.updateCharge(chargeId, traceId, idempotencyKey, payload);
+
+        return flutterwaveResponse;
+
+    } catch (Exception e) {
+        throw new RuntimeException("Failed to update charge: " + e.getMessage());
+    }
+}
+
 
 
 }

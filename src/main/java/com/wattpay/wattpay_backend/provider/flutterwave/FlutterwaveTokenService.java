@@ -1,6 +1,5 @@
 package com.wattpay.wattpay_backend.provider.flutterwave;
 
-import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -22,30 +21,41 @@ public class FlutterwaveTokenService {
 
     private final WebClient webClient;
 
-    private String accessToken;
-    private Instant expiresAt;
+    private volatile String accessToken;
+    private volatile Instant expiresAt;
 
     public FlutterwaveTokenService(WebClient.Builder builder) {
-        this.webClient = builder
-                .baseUrl("https://idp.flutterwave.com")
-                .build();
+        this.webClient = builder.baseUrl("https://idp.flutterwave.com").build();
     }
 
-    @PostConstruct
-    public void init() {
-        refreshToken();
-    }
-
+    /**
+     * Lazily get a valid token. Will refresh if null or expired.
+     */
     public synchronized String getValidToken() {
         if (accessToken == null || Instant.now().isAfter(expiresAt.minusSeconds(60))) {
-            refreshToken();
+            try {
+                refreshToken();
+            } catch (Exception e) {
+                log.error("❌ Failed to refresh Flutterwave token", e);
+                // fallback: return existing token if available
+                if (accessToken == null) {
+                    throw new RuntimeException("No valid Flutterwave token available");
+                }
+            }
         }
         return accessToken;
     }
 
-    @Scheduled(fixedDelay = 5000) // check every 5 sec
-    public void autoRefresh() {
-        getValidToken();
+    /**
+     * Auto-refresh token every 50 minutes
+     */
+    @Scheduled(fixedDelay = 50 * 60 * 1000) // 50 minutes
+    public void scheduledRefresh() {
+        try {
+            refreshToken();
+        } catch (Exception e) {
+            log.error("❌ Scheduled token refresh failed", e);
+        }
     }
 
     private synchronized void refreshToken() {
@@ -60,18 +70,19 @@ public class FlutterwaveTokenService {
                 .retrieve()
                 .bodyToMono(String.class);
 
-        String response = tokenMono.block();
+        String response = tokenMono.block(); // blocking call, ok in service
+
         try {
             var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response);
-
             this.accessToken = json.get("access_token").asText();
             int expiresInSec = json.get("expires_in").asInt();
             this.expiresAt = Instant.now().plusSeconds(expiresInSec);
 
-            log.info("✅ New Flutterwave Token Acquired {}", json.get("access_token").asText());
-            log.info("✅ expires in {} sec", expiresInSec);
+            log.info("✅ New Flutterwave Token Acquired: {}", accessToken);
+            log.info("✅ Expires in {} sec", expiresInSec);
         } catch (Exception e) {
             log.error("❌ Failed to parse token response: {}", response, e);
+            throw new RuntimeException("Failed to parse Flutterwave token", e);
         }
     }
 }

@@ -43,7 +43,7 @@ COPY pom.xml .
 RUN chmod +x mvnw
 
 # Pre-download dependencies (cached unless pom.xml changes)
-RUN ./mvnw dependency:go-offline -B
+#RUN ./mvnw dependency:go-offline -B
 
 # Copy source last to avoid invalidating dependency cache
 COPY src src

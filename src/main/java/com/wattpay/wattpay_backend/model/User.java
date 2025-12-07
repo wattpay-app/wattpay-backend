@@ -28,10 +28,12 @@ public class User {
 
     private String fullName;
     private String phone;
+    private String bvn;
     private String profileImageUrl;
 
     @Column(unique = true)
     private String fwCustomerId; // Flutterwave Customer ID
+    
 
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
@@ -47,6 +49,10 @@ public class User {
     @Column(nullable = false)
     @Builder.Default
     private boolean isVerified = false;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean hasVirtualAccount = false;
 
     // ✅ Wallet balance
     @Column(nullable = false)

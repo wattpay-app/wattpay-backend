@@ -501,5 +501,43 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     }
 
 
+    /**
+     * Create a Flutterwave Virtual Account and return VA ID
+     */
+    public JSONObject createVirtualAccount(String customerId, String reference, String narration,
+                                    String currency, double amount, String accountType, String bvn) throws Exception {
+
+        // === PAYLOAD ===
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("reference", reference != null ? reference : UUID.randomUUID().toString());
+        payload.put("customer_id", customerId);
+        payload.put("amount", amount);
+        payload.put("currency", currency != null ? currency : "NGN");
+        payload.put("account_type", accountType != null ? accountType : "static");
+        payload.put("narration", narration);
+        if (bvn != null && !bvn.isBlank()) {
+            payload.put("bvn", bvn);
+        }
+
+        // === HEADERS ===
+        String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+        String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Content-Type", "application/json");
+        headers.put("accept", "application/json");
+        headers.put("X-Trace-Id", traceId);
+        headers.put("X-Idempotency-Key", idempotencyKey);
+
+        // === REQUEST ===
+        JSONObject res = client.post("/virtual-accounts", new JSONObject(payload), headers, FlutterwaveEnvironment.EXPERIENCE);
+
+        if (!"success".equalsIgnoreCase(res.optString("status"))) {
+            throw new RuntimeException("Flutterwave create-virtual-account error: " + res.toString());
+        }
+
+        return res.getJSONObject("data");
+    }
+
     
 }

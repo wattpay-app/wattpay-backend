@@ -56,6 +56,7 @@ public class UserService {
                 .walletBalance(user.getWalletBalance())
                 .fwCustomerId(user.getFwCustomerId())
                 .isVerified(user.isVerified()) // ✅ boolean getter
+                .hasVirtualAccount(user.isHasVirtualAccount())
                 .createdAt(user.getCreatedAt() != null ? user.getCreatedAt().toString() : null) // ✅ convert to String
                 // .transactions(
                 //         user.getTransactions() == null ? null :

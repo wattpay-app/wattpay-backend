@@ -4,6 +4,7 @@ import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.service.TransactionService;
 import lombok.RequiredArgsConstructor;
@@ -236,6 +237,21 @@ public class TransactionController {
                 "status", "success",
                 "message", "Charge updated successfully",
                 "data", updateResponse
+        ));
+    }
+
+
+    @PostMapping("/fw-virtual-account")
+    public ResponseEntity<Map<String, Object>> createUserFwVirtualAccount(Authentication authentication) {
+        String userEmail = authentication.getName();
+        User user = userRepository.findByEmail(userEmail)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + userEmail));
+
+        Wallet customerWallet = transactionService.createVirtualAccountForUser(user);
+
+        return ResponseEntity.ok(Map.of(
+                "status", "success",
+                "fwCustomerId", customerWallet.getId()
         ));
     }
 

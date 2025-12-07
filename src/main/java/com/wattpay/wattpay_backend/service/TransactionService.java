@@ -17,6 +17,8 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillStatusResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.repository.WalletRepository;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -34,6 +36,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -55,6 +58,8 @@ public class TransactionService {
     private final RestTemplate restTemplate = new RestTemplate();
     private final ObjectMapper mapper = new ObjectMapper();
     private final UserRepository userRepository;
+    private final WalletRepository walletRepository;
+    
 
     @Autowired
     FlutterwaveService flutterwaveService;
@@ -780,36 +785,107 @@ public class TransactionService {
 
     public Map<String, Object> updateFwCharge(String chargeId, Map<String, Object> payload, User user) {
 
-    try {
+        try {
 
-        // Find existing transaction by providerReference
-        Transaction tx = transactionRepository
-                .findByProviderReferenceAndUser(chargeId, user)
-                .orElse(null);
+            // Find existing transaction by providerReference
+            Transaction tx = transactionRepository
+                    .findByProviderReferenceAndUser(chargeId, user)
+                    .orElse(null);
 
-        // Extract metadata keys (if available)
-        String traceId = null;
-        String idempotencyKey = null;
+            // Extract metadata keys (if available)
+            String traceId = null;
+            String idempotencyKey = null;
 
-        if (tx != null && tx.getMetadata() != null) {
-            try {
-                JsonNode node = new ObjectMapper().readTree(tx.getMetadata());
-                traceId = node.path("X-Trace-Id").asText(null);
-                idempotencyKey = node.path("X-Idempotency-Key").asText(null);
-            } catch (Exception ignored) {}
+            if (tx != null && tx.getMetadata() != null) {
+                try {
+                    JsonNode node = new ObjectMapper().readTree(tx.getMetadata());
+                    traceId = node.path("X-Trace-Id").asText(null);
+                    idempotencyKey = node.path("X-Idempotency-Key").asText(null);
+                } catch (Exception ignored) {}
+            }
+
+            // Call Flutterwave API
+            Map<String, Object> flutterwaveResponse =
+                    flutterwaveService.updateCharge(chargeId, traceId, idempotencyKey, payload);
+
+            return flutterwaveResponse;
+
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to update charge: " + e.getMessage());
         }
-
-        // Call Flutterwave API
-        Map<String, Object> flutterwaveResponse =
-                flutterwaveService.updateCharge(chargeId, traceId, idempotencyKey, payload);
-
-        return flutterwaveResponse;
-
-    } catch (Exception e) {
-        throw new RuntimeException("Failed to update charge: " + e.getMessage());
     }
-}
 
 
+    @Transactional
+    public Wallet createVirtualAccountForUser(User user) {
+        try {
+            // 0️⃣ Ensure user has BVN
+            if (user.getBvn() == null || user.getBvn().isBlank()) {
+                throw new IllegalArgumentException("User must have a BVN to create a virtual account");
+            }
+
+            // 1️⃣ Ensure FW Customer exists
+            String fwCustomerId = user.getFwCustomerId();
+            if (fwCustomerId == null || fwCustomerId.isBlank()) {
+                fwCustomerId = flutterwaveService.createCustomer(
+                        user.getFullName(),
+                        user.getEmail(),
+                        user.getPhone()
+                );
+                user.setFwCustomerId(fwCustomerId);
+            }
+
+            // 2️⃣ Create Virtual Account
+            String reference = "WP-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+            String narration = user.getFullName();
+
+            JSONObject vaData = flutterwaveService.createVirtualAccount(
+                    fwCustomerId,
+                    reference,
+                    narration,
+                    "NGN",
+                    0,
+                    "static",
+                    user.getBvn() // pass BVN
+            );
+
+            // 3️⃣ Save Wallet
+            Wallet wallet = new Wallet();
+            wallet.setUserId(user.getId().toString());
+            wallet.setFwCustomerId(fwCustomerId);
+            wallet.setVirtualAccountId(vaData.getString("id"));
+            wallet.setAccountNumber(vaData.getString("account_number"));
+            wallet.setAccountBankName(vaData.getString("account_bank_name"));
+            wallet.setAccountType(vaData.getString("account_type"));
+            wallet.setReference(vaData.getString("reference"));
+            wallet.setAmount(vaData.getDouble("amount"));
+            wallet.setStatus(vaData.getString("status"));
+            wallet.setNote(vaData.getString("note"));
+            wallet.setAccountExpiration(OffsetDateTime.parse(
+                    vaData.getString("account_expiration_datetime")
+            ).toLocalDateTime());
+            wallet.setCreatedAt(OffsetDateTime.parse(
+                    vaData.getString("created_datetime")
+            ).toLocalDateTime());
+            wallet.setMeta(vaData.getJSONObject("meta").toString());
+
+            walletRepository.save(wallet);
+
+            // 4️⃣ Mark user as having a virtual account
+            user.setHasVirtualAccount(true);
+            userRepository.save(user);
+
+            log.info("✅ Virtual Account Created | user={} | virtualAccountId={}",
+                    user.getEmail(),
+                    vaData.getString("id")
+            );
+
+            return wallet;
+
+        } catch (Exception e) {
+            log.error("❌ Failed to create virtual account", e);
+            throw new RuntimeException("Failed to create virtual account: " + e.getMessage());
+        }
+    }
 
 }

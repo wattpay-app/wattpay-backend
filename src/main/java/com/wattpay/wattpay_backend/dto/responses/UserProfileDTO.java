@@ -15,6 +15,7 @@ public class UserProfileDTO {
     private String profileImageUrl;
     private BigDecimal walletBalance;
     private Boolean isVerified;
+    private Boolean hasVirtualAccount;
     private String createdAt;
     private String fwCustomerId;
     private List<TransactionDTO> transactions;

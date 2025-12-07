@@ -89,6 +89,10 @@ public class UserService {
             user.setPhone(request.getPhone());
         }
 
+         if (request.getBvn() != null && !request.getBvn().isEmpty()) {
+            user.setBvn(request.getBvn());
+        }
+
         return userRepository.save(user);
     }
 

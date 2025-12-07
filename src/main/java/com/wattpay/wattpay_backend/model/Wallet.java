@@ -18,7 +18,7 @@ public class Wallet {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    private String userId; // reference to your User entity
+    private Long userId; // reference to your User entity
     private String fwCustomerId;
     private String virtualAccountId;
     private String accountNumber;

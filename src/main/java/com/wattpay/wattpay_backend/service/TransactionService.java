@@ -851,7 +851,7 @@ public class TransactionService {
 
             // 3️⃣ Save Wallet
             Wallet wallet = new Wallet();
-            wallet.setUserId(user.getId().toString());
+            wallet.setUserId(user.getId());
             wallet.setFwCustomerId(fwCustomerId);
             wallet.setVirtualAccountId(vaData.getString("id"));
             wallet.setAccountNumber(vaData.getString("account_number"));

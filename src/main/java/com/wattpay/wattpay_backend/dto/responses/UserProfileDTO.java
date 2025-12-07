@@ -18,5 +18,6 @@ public class UserProfileDTO {
     private Boolean hasVirtualAccount;
     private String createdAt;
     private String fwCustomerId;
+    private String bvn;
     private List<TransactionDTO> transactions;
 }

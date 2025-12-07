@@ -15,7 +15,9 @@ import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
+import reactor.util.retry.Retry;
 
+import java.io.IOException;
 import java.time.Duration;
 
 @Configuration
@@ -64,7 +66,7 @@ public class FlutterwaveClientConfig {
     }
 
     /* -------------------------------------------------------------
-     *  🔹 EXPERIENCE CLIENT (Dynamic Bearer Token)
+     *  🔹 EXPERIENCE CLIENT (Dynamic Bearer Token + Retry)
      * ------------------------------------------------------------- */
     @Bean
     public WebClient expClient(
@@ -75,15 +77,24 @@ public class FlutterwaveClientConfig {
                 .baseUrl("https://f4bexperience.flutterwave.com")
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
 
+                // Inject dynamic Bearer token
                 .filter(ExchangeFilterFunction.ofRequestProcessor(request -> {
                     String token = tokenService.getValidToken();
-
                     ClientRequest newRequest = ClientRequest.from(request)
                             .headers(h -> h.setBearerAuth(token))
                             .build();
-
                     return Mono.just(newRequest);
                 }))
+
+                // Retry transient connection issues with exponential backoff
+                .filter(ExchangeFilterFunction.ofResponseProcessor(resp ->
+                        Mono.just(resp)
+                                .retryWhen(Retry.backoff(3, Duration.ofMillis(500))
+                                        .filter(throwable ->
+                                                throwable instanceof IOException ||
+                                                throwable instanceof reactor.netty.http.client.PrematureCloseException
+                                        ))
+                ))
 
                 .clientConnector(new ReactorClientHttpConnector(httpClient()))
                 .build();

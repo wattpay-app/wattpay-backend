@@ -8,8 +8,11 @@ import com.wattpay.wattpay_backend.dto.responses.TransactionDTO;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.repository.WalletRepository;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -23,6 +26,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -33,6 +37,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final TransactionRepository transactionRepository;
     private final PasswordEncoder passwordEncoder;
+    private final WalletRepository walletRepository;
 
     // ✅ Inject upload directory path from application.yml
     @Value("${file.upload-dir}")
@@ -47,6 +52,10 @@ public class UserService {
     public UserProfileDTO getUserProfileDTO(String email) {
         User user = getUserByEmail(email);
 
+        // fetch wallet (may return empty)
+        Optional<Wallet> walletOpt = walletRepository.findByUserId(user.getId());
+        Wallet wallet = walletOpt.orElse(null); // unwrap or null if not present
+
         return UserProfileDTO.builder()
                 .id(user.getId())
                 .fullName(user.getFullName())
@@ -55,18 +64,17 @@ public class UserService {
                 .profileImageUrl(user.getProfileImageUrl())
                 .walletBalance(user.getWalletBalance())
                 .fwCustomerId(user.getFwCustomerId())
-                .isVerified(user.isVerified()) // ✅ boolean getter
+                .isVerified(user.isVerified())
                 .hasVirtualAccount(user.isHasVirtualAccount())
                 .bvn(user.getBvn())
-                .createdAt(user.getCreatedAt() != null ? user.getCreatedAt().toString() : null) // ✅ convert to String
-                // .transactions(
-                //         user.getTransactions() == null ? null :
-                //                 user.getTransactions().stream()
-                //                         .map(this::toTransactionDTO)
-                //                         .collect(Collectors.toList())
-                // )
+                .createdAt(user.getCreatedAt() != null ? user.getCreatedAt().toString() : null)
+
+                // ✅ Wallet fields (safely handle null)
+                .walletAccountNumber(wallet != null ? wallet.getAccountNumber() : null)
+                .walletAccountBank(wallet != null ? wallet.getAccountBankName() : null)
                 .build();
     }
+
 
     private TransactionDTO toTransactionDTO(Transaction tx) {
         return TransactionDTO.builder()

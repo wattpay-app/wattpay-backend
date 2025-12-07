@@ -20,4 +20,8 @@ public class UserProfileDTO {
     private String fwCustomerId;
     private String bvn;
     private List<TransactionDTO> transactions;
+
+     // ✅ Wallet info
+    private String walletAccountNumber;
+    private String walletAccountBank;
 }

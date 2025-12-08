@@ -209,7 +209,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         }
 
         // === PHONE PROCESSING ===
-        String cleanedPhone = phone != null ? phone.replaceAll("\D", "") : "";
+        String cleanedPhone = phone != null ? phone.replaceAll("\\D", "") : "";
 
         // Nigerian numbers: remove leading zero if 11 digits
         if (cleanedPhone.startsWith("0") && cleanedPhone.length() == 11) {

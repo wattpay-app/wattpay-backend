@@ -867,7 +867,7 @@ public class TransactionService {
             wallet.setCreatedAt(OffsetDateTime.parse(
                     vaData.getString("created_datetime")
             ).toLocalDateTime());
-            wallet.setMeta(vaData.getJSONObject("meta").toString());
+            // wallet.setMeta(vaData.getJSONObject("meta").toString());
 
             walletRepository.save(wallet);
 

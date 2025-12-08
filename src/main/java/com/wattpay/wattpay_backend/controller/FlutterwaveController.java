@@ -1,7 +1,9 @@
 package com.wattpay.wattpay_backend.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
+import com.wattpay.wattpay_backend.dto.requests.FlutterwaveWebhook;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveService;
@@ -9,9 +11,11 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.*;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse.CheckPaymentData;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.service.TransactionService;
 
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +27,10 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.util.Base64;
+
 @RestController
 @RequestMapping("/api/flutterwave")
 public class FlutterwaveController {
@@ -31,6 +39,11 @@ public class FlutterwaveController {
     private final UserRepository userRepository;
     private final FlutterwaveService service;
     private static final Logger log = LoggerFactory.getLogger(FlutterwaveController.class);
+
+    private final ObjectMapper objectMapper;
+
+    @Value("${flutterwave.webhook-secret}")
+    private String secretHash;
 
     @Value("${flutterwave.redirect-url}")
     private String callbackUrl;  // Injected from application.yml
@@ -42,6 +55,7 @@ public class FlutterwaveController {
         this.transactionRepository = transactionRepository;
         this.userRepository = userRepository;
         this.service = service;
+        this.objectMapper = new ObjectMapper();
     }
 
     /**
@@ -197,5 +211,48 @@ public class FlutterwaveController {
     @GetMapping("/status/{reference}")
     public CheckPaymentResponse checkPaymentStatus(@PathVariable String reference) throws IOException {
         return service.checkPaymentStatus(reference);
+    }
+
+
+    // -------- Webhook Receiver --------
+    @PostMapping("/webhook")
+    public ResponseEntity<?> receiveWebhook(
+            @RequestHeader(value = "flutterwave-signature", required = false) String signature,
+            @RequestBody byte[] rawBodyBytes
+    ) {
+        try {
+            String rawBody = new String(rawBodyBytes);
+
+            if (signature == null || !verifySignature(rawBody, signature)) {
+                return ResponseEntity.status(401).body("Invalid signature");
+            }
+
+            // Convert to DTO
+            FlutterwaveWebhook webhook = objectMapper.readValue(rawBody, FlutterwaveWebhook.class);
+
+            // Process webhook safely
+            service.handleWebhookEvent(webhook);
+
+            return ResponseEntity.ok().build(); // Must return 200
+        }
+        catch (Exception e) {
+            return ResponseEntity.ok().build(); // Always return 200 for webhook
+        }
+    }
+
+    // ---------- Signature Verification ----------
+    private boolean verifySignature(String rawBody, String signature) {
+        try {
+            Mac hmacSha256 = Mac.getInstance("HmacSHA256");
+            SecretKeySpec secret = new SecretKeySpec(secretHash.getBytes(), "HmacSHA256");
+            hmacSha256.init(secret);
+
+            byte[] hash = hmacSha256.doFinal(rawBody.getBytes());
+            String encoded = Base64.getEncoder().encodeToString(hash);
+
+            return encoded.equals(signature);
+        } catch (Exception e) {
+            return false;
+        }
     }
 }

@@ -71,6 +71,7 @@ flutterwave:
   client-id: ${FLW_CLIENT_ID_TEST}
   client-secret: ${FLW_CLIENT_SECRET_TEST}
   encryption-key: ${FLW_ENCRYPTION_KEY_TEST}
+  webhook-secret: ${FLW_SECRET_HASH}
 
 
 file:

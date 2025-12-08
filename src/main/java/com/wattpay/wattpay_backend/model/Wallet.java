@@ -31,6 +31,4 @@ public class Wallet {
     private String note;
     private LocalDateTime createdAt;
 
-    @Lob
-    private String meta; // store JSON string if needed
 }

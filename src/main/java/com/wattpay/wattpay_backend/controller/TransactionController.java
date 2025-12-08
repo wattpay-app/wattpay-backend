@@ -243,6 +243,7 @@ public class TransactionController {
 
     @PostMapping("/fw-virtual-account")
     public ResponseEntity<Map<String, Object>> createUserFwVirtualAccount(Authentication authentication) {
+
         String userEmail = authentication.getName();
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + userEmail));
@@ -251,9 +252,13 @@ public class TransactionController {
 
         return ResponseEntity.ok(Map.of(
                 "status", "success",
-                "fwCustomerId", customerWallet.getId()
+                "data", Map.of(
+                        "account_number", customerWallet.getAccountNumber(),
+                        "account_bank_name", customerWallet.getAccountBankName()
+                )
         ));
     }
+
 
 
 }

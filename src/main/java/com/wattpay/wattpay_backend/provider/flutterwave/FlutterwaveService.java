@@ -4,8 +4,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wattpay.wattpay_backend.config.FlutterwaveConfig;
+import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
+import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
+import com.wattpay.wattpay_backend.dto.requests.FlutterwaveWebhook;
+import com.wattpay.wattpay_backend.model.ProcessedWebhook;
+import com.wattpay.wattpay_backend.model.Transaction;
+import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.provider.base.FlutterwaveBillProviderClient;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillCategoryResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillItemResponse;
@@ -16,10 +23,15 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillValidateRequest;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillValidateResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillerResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
+import com.wattpay.wattpay_backend.repository.ProcessedWebhooksRepository;
+import com.wattpay.wattpay_backend.repository.TransactionRepository;
+import com.wattpay.wattpay_backend.repository.UserRepository;
 
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,6 +45,11 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     private final FlutterwaveClient client;
     private final ObjectMapper mapper = new ObjectMapper();
     private final FlutterwaveConfig config;
+    
+
+    ProcessedWebhooksRepository processedWebhooksRepository;
+    UserRepository userRepository;
+    TransactionRepository transactionRepository;
 
     public FlutterwaveService(FlutterwaveClient client, FlutterwaveConfig config) {
         this.client = client;
@@ -176,14 +193,14 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     public String createCustomer(String fullName, String email, String phone) throws Exception {
 
         // === NAME PROCESSING ===
-        String[] nameParts = (fullName != null) ? fullName.trim().split("\\s+") : new String[]{""};
+        String[] nameParts = (fullName != null) ? fullName.trim().split("\s+") : new String[]{""};
         String firstName = nameParts.length > 0 ? nameParts[0] : "";
         String lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : "";
 
         // Middle name rules
         String middleName = "";
         if (nameParts.length > 2) {
-            middleName = nameParts[1].replaceAll("[^a-zA-Z\\s,.'-]", "").trim();
+            middleName = nameParts[1].replaceAll("[^a-zA-Z\s,.'-]", "").trim();
             if (middleName.length() < 2) {
                 middleName = null; // remove entirely
             }
@@ -192,7 +209,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         }
 
         // === PHONE PROCESSING ===
-        String cleanedPhone = phone != null ? phone.replaceAll("\\D", "") : "";
+        String cleanedPhone = phone != null ? phone.replaceAll("\D", "") : "";
 
         // Nigerian numbers: remove leading zero if 11 digits
         if (cleanedPhone.startsWith("0") && cleanedPhone.length() == 11) {
@@ -540,4 +557,138 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     }
 
     
+
+    /**
+     * Flutterwave Webhook
+     * @throws JsonProcessingException 
+    */
+    public void handleWebhookEvent(FlutterwaveWebhook webhook) throws JsonProcessingException {
+
+        log.info("Received Flutterwave Webhook: {}", webhook.getType());
+
+        String eventType = webhook.getType();
+        FlutterwaveWebhook.WebhookData data = webhook.getData();
+
+        if (data == null) return;
+
+        String flwTransactionId = data.getId();
+
+        // ------------------------------
+        // 1. Idempotency Check
+        // ------------------------------
+        if (alreadyProcessed(flwTransactionId)) {
+            log.info("Webhook already processed: {}", flwTransactionId);
+            return;
+        }
+
+        switch (eventType) {
+
+            case "charge.completed":
+                if ("succeeded".equalsIgnoreCase(data.getStatus())) {
+                    processSuccessfulPayment(data);
+                }
+                break;
+
+            default:
+                log.warn("Unhandled webhook event type: {}", eventType);
+        }
+
+        // Mark webhook transaction as processed
+        markAsProcessed(flwTransactionId, webhook.getTimestamp());
+    }
+
+    // ------------------------------
+    // Actual business logic
+    // ------------------------------
+
+    private void processSuccessfulPayment(FlutterwaveWebhook.WebhookData data) throws JsonProcessingException {
+        log.info("Processing successful payment {}", data.getId());
+
+        String chargeId = data.getId();
+        String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+        String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+        // 🔍 Verify payment details via Flutterwave API
+        Map<String, Object> verifyResponse = verifyCharge(chargeId, traceId, idempotencyKey);
+
+        // Extract main charge object
+        List<Map<String, Object>> dataList = (List<Map<String, Object>>) verifyResponse.get("data");
+        if (dataList == null || dataList.isEmpty()) {
+            log.error("verifyCharge returned empty data for charge {}", chargeId);
+            return;
+        }
+
+        Map<String, Object> charge = dataList.get(0);
+
+        // -------------------------
+        // 🔍 Extract fields
+        // -------------------------
+        BigDecimal amount = new BigDecimal(String.valueOf(charge.get("amount")));
+        String reference = (String) charge.get("reference");
+        String customerId = (String) charge.get("customer_id");
+        String status = (String) charge.get("status");
+        String paymentMethod =
+                (String) ((Map<String, Object>) charge.get("payment_method_details")).get("type");
+
+        if (!"succeeded".equalsIgnoreCase(status)) {
+            log.warn("Charge {} did not succeed, skipping", chargeId);
+            return;
+        }
+
+        // -------------------------
+        // 🔍 Find the user via FW customer_id
+        // -------------------------
+        User user = userRepository.findByFwCustomerId(customerId)
+                .orElseThrow(() -> new RuntimeException("User not found for fwCustomerId: " + customerId));
+
+        // -------------------------
+        // 💰 Credit User Wallet
+        // -------------------------
+        BigDecimal oldBalance = user.getWalletBalance();
+        BigDecimal newBalance = oldBalance.add(amount);
+        user.setWalletBalance(newBalance);
+        userRepository.save(user);
+
+        // -------------------------
+        // 🧾 Save Transaction
+        // -------------------------
+        String metadataJson = mapper.writeValueAsString(charge);
+        Transaction tx = Transaction.builder()
+                .reference(reference)
+                .description("Wallet Top-up")
+                .amount(amount)
+                .type(TransactionType.CREDIT)
+                .paymentType("TOPUP")
+                .paymentMethod(paymentMethod)
+                .status(TransactionStatus.SUCCESS)
+                .provider("FLUTTERWAVE")
+                .providerReference(chargeId)
+                .timestamp(LocalDateTime.now())
+                .user(user)
+                .metadata(metadataJson) // save full JSON as text
+                .completedAt(LocalDateTime.now())
+                .build();
+
+        transactionRepository.save(tx);
+
+        log.info("Wallet funded: NGN {} for user {}", amount, user.getEmail());
+        log.info("Transaction saved: {}", tx.getReference());
+    }
+
+    // ------------------------------
+    // Idempotency helpers
+    // ------------------------------
+
+    private boolean alreadyProcessed(String webhookId) {
+        return processedWebhooksRepository.existsByWebhookId(webhookId);
+    }
+
+    public void markAsProcessed(String webhookId, long timestamp) {
+        processedWebhooksRepository.save(
+            ProcessedWebhook.builder()
+                .webhookId(webhookId)
+                .timestamp(timestamp)
+                .build()
+        );
+    }
 }

@@ -15,6 +15,7 @@ import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
+import reactor.netty.http.HttpProtocol;
 import reactor.netty.http.client.HttpClient;
 import reactor.util.retry.Retry;
 import reactor.netty.tcp.SslProvider;
@@ -33,14 +34,18 @@ public class FlutterwaveClientConfig {
         * ------------------------------------------------------------- */
         private HttpClient httpClient() {
         return HttpClient.create()
+                .protocol(HttpProtocol.HTTP11)
+                .disableRetry(true)
+                .keepAlive(false)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 8000)
                 .responseTimeout(Duration.ofSeconds(15))
-                .secure() // Uses default JDK truststore + modern TLS
                 .doOnConnected(conn -> conn
-                .addHandlerLast(new ReadTimeoutHandler(15))
-                .addHandlerLast(new WriteTimeoutHandler(15))
+                        .addHandlerLast(new ReadTimeoutHandler(15))
+                        .addHandlerLast(new WriteTimeoutHandler(15))
                 );
         }
+
+
 
 
         // private HttpClient httpClient() {

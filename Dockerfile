@@ -12,9 +12,11 @@ COPY pom.xml .
 COPY src src
 
 # Build using system Maven (NOT mvnw)
-RUN apt-get update && \
-    apt-get install -y maven && \
-    mvn -B clean package -DskipTests
+# RUN apt-get update && \
+#     apt-get install -y maven && \
+#     mvn -B clean package -DskipTests
+
+RUN mvn -B clean package -DskipTests
 
 # ======================================================
 # Stage 2 — Runtime stage

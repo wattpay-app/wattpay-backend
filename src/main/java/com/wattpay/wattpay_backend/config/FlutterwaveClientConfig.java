@@ -80,6 +80,7 @@ public class FlutterwaveClientConfig {
     /* -------------------------------------------------------------
         *  TOKEN CLIENT – MUST use HTTP/1.1 only (idp.flutterwave.com breaks on HTTP/2)
         * ------------------------------------------------------------- */
+       @Bean(name = "flutterwaveTokenClient")
         public WebClient flutterwaveTokenClient(WebClient.Builder builder) {
         return builder
                 .baseUrl("https://idp.flutterwave.com")

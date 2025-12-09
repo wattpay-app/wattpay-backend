@@ -14,15 +14,15 @@ import java.util.List;
 @Component
 public class ProvidusClient implements BillProviderClient {
 
-    private final WebClient webClient;
+    private final WebClient providusWebClient;
 
     public ProvidusClient(WebClient providusWebClient) {
-        this.webClient = providusWebClient;
+        this.providusWebClient = providusWebClient;
     }
 
     @Override
     public List<CategoryResponse> getCategories() {
-        return webClient.get()
+        return providusWebClient.get()
                 .uri("/categories")
                 .retrieve()
                 .bodyToFlux(CategoryResponse.class)
@@ -32,7 +32,7 @@ public class ProvidusClient implements BillProviderClient {
 
     @Override
     public List<BillResponse> getBillsByCategoryId(Long categoryId) {
-        return webClient.get()
+        return providusWebClient.get()
                 .uri("/bill/assigned/byCategoryId/{id}", categoryId)
                 .retrieve()
                 .bodyToFlux(BillResponse.class)
@@ -42,7 +42,7 @@ public class ProvidusClient implements BillProviderClient {
 
     @Override
     public FieldResponse getFieldsByBillId(Long billId) {
-        return webClient.get()
+        return providusWebClient.get()
                 .uri("/field/assigned/byBillId/{billId}", billId)
                 .retrieve()
                 .bodyToMono(FieldResponse.class)
@@ -56,7 +56,7 @@ public class ProvidusClient implements BillProviderClient {
         log.debug("Sending POST request to Providus Validate API: URL={}, payload={}", url, request);
 
         try {
-            ValidateResponse response = webClient.post()
+            ValidateResponse response = providusWebClient.post()
                     .uri(url)
                     .bodyValue(request)
                     .retrieve()
@@ -73,7 +73,7 @@ public class ProvidusClient implements BillProviderClient {
 
     @Override
     public PaymentResponse makePayment(PaymentRequest request) {
-        return webClient.post()
+        return providusWebClient.post()
                 .uri("/makepayment")
                 .bodyValue(request)
                 .retrieve()
@@ -83,7 +83,7 @@ public class ProvidusClient implements BillProviderClient {
 
     @Override
     public PaymentInquiryResponse checkPaymentStatus(String txnRef) {
-        return webClient.get()
+        return providusWebClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/makepayment/enquiry")
                         .queryParam("txn_ref", txnRef)

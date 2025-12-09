@@ -1,82 +1,74 @@
 package com.wattpay.wattpay_backend.provider.flutterwave;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClients;
-import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Bean;
-import org.springframework.http.*;
-import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
-
 import java.time.Instant;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 @Service
-@Slf4j
 public class FlutterwaveTokenService {
+
+    private static final Logger log = LoggerFactory.getLogger(FlutterwaveTokenService.class);
 
     private final RestTemplate restTemplate;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    private final String clientId;
-    private final String clientSecret;
+    @Value("${flutterwave.client-id}")
+    private String clientId;
 
-    private volatile String accessToken;
-    private volatile Instant expiresAt;
+    @Value("${flutterwave.client-secret}")
+    private String clientSecret;
 
+    private String accessToken;
+    private Instant expiresAt = Instant.EPOCH;
+
+    @Autowired
     public FlutterwaveTokenService(
-            @Value("${flutterwave.client-id}") String clientId,
-            @Value("${flutterwave.client-secret}") String clientSecret
+            @Qualifier("flutterwaveRestTemplate") RestTemplate restTemplate
     ) {
-        this.clientId = clientId;
-        this.clientSecret = clientSecret;
-        this.restTemplate = buildRestTemplate();
+        this.restTemplate = restTemplate;
     }
 
-    private RestTemplate buildRestTemplate() {
-
-        PoolingHttpClientConnectionManager cm = new PoolingHttpClientConnectionManager();
-        cm.setMaxTotal(50);
-        cm.setDefaultMaxPerRoute(20);
-
-        CloseableHttpClient httpClient = HttpClients.custom()
-                .setConnectionManager(cm)
-                .disableCookieManagement()
-                .build();
-
-        HttpComponentsClientHttpRequestFactory f =
-                new HttpComponentsClientHttpRequestFactory(httpClient);
-
-        f.setConnectTimeout(8000);
-        f.setReadTimeout(10000);
-
-        return new RestTemplate(f);
+    public String getAccessToken() {
+        // If we're still valid for 60s, return existing
+        if (accessToken != null && Instant.now().isBefore(expiresAt.minusSeconds(60))) {
+            return accessToken;
+        }
+        return refreshToken();
     }
 
     public synchronized String getValidToken() {
-
         if (accessToken == null || Instant.now().isAfter(expiresAt.minusSeconds(60))) {
-            refreshToken();
+            try {
+                refreshToken();
+            } catch (Exception e) {
+                log.error("❌ Token refresh failed", e);
+                if (accessToken == null) {
+                    throw new RuntimeException("No valid Flutterwave token available");
+                }
+            }
         }
-
         return accessToken;
     }
 
-    @Scheduled(fixedDelay = 50 * 60 * 1000)
-    public void scheduledRefresh() {
-        try {
-            refreshToken();
-        } catch (Exception e) {
-            log.error("❌ Scheduled token refresh failed", e);
+    private synchronized String refreshToken() {
+        // Double check inside lock
+        if (accessToken != null && Instant.now().isBefore(expiresAt.minusSeconds(60))) {
+            return accessToken;
         }
-    }
-
-    private synchronized void refreshToken() {
 
         log.info("🔄 Refreshing Flutterwave access token...");
 
@@ -85,40 +77,33 @@ public class FlutterwaveTokenService {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
 
-        String form = "client_id=" + clientId
-                + "&client_secret=" + clientSecret
-                + "&grant_type=client_credentials";
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        form.add("grant_type", "client_credentials");
 
-        HttpEntity<String> requestEntity = new HttpEntity<>(form, headers);
-
-        ResponseEntity<String> response;
-
-        try {
-            response = restTemplate.exchange(url, HttpMethod.POST, requestEntity, String.class);
-        } catch (Exception ex) {
-            log.error("❌ Token refresh request failed", ex);
-
-            if (accessToken == null)
-                throw new RuntimeException("No valid Flutterwave token available");
-
-            return;
-        }
-
-        if (response.getBody() == null)
-            throw new RuntimeException("Empty response from Flutterwave token API");
+        HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(form, headers);
 
         try {
-            JsonNode json = mapper.readTree(response.getBody());
+            String response = restTemplate.postForObject(url, entity, String.class);
 
+            if (response == null) {
+                throw new RuntimeException("Received empty response from Flutterwave token API");
+            }
+
+            JsonNode json = mapper.readTree(response);
             this.accessToken = json.get("access_token").asText();
             int expiresIn = json.get("expires_in").asInt();
+
             this.expiresAt = Instant.now().plusSeconds(expiresIn);
 
-            log.info("✅ Token acquired (expires in {} sec)", expiresIn);
+            log.info("✅ Token refreshed successfully. Expires in {} seconds", expiresIn);
+
+            return this.accessToken;
 
         } catch (Exception e) {
-            log.error("❌ Invalid token response: {}", response.getBody(), e);
-            throw new RuntimeException("Invalid Flutterwave token response", e);
+            log.error("❌ Error refreshing Flutterwave access token: {}", e.getMessage(), e);
+            throw new RuntimeException("Failed to refresh Flutterwave access token", e);
         }
     }
 }

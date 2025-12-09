@@ -220,23 +220,50 @@ public class FlutterwaveController {
             @RequestHeader(value = "flutterwave-signature", required = false) String signature,
             @RequestBody byte[] rawBodyBytes
     ) {
+        log.info("🌍 Received Flutterwave webhook");
+
         try {
             String rawBody = new String(rawBodyBytes);
 
-            if (signature == null || !verifySignature(rawBody, signature)) {
+            // --- Log raw data ---
+            log.debug("🔹 Raw Webhook Signature: {}", signature);
+            log.debug("🔹 Raw Webhook Body: {}", rawBody);
+
+            // --- Validate signature ---
+            if (signature == null) {
+                log.warn("⚠️ Missing flutterwave-signature header");
                 return ResponseEntity.status(401).body("Invalid signature");
             }
 
-            // Convert to DTO
+            boolean isValid = verifySignature(rawBody, signature);
+            log.debug("🔍 Signature valid: {}", isValid);
+
+            if (!isValid) {
+                log.warn("❌ Invalid webhook signature!");
+                return ResponseEntity.status(401).body("Invalid signature");
+            }
+
+            // --- Convert to DTO ---
             FlutterwaveWebhook webhook = objectMapper.readValue(rawBody, FlutterwaveWebhook.class);
 
-            // Process webhook safely
+            // Log parsed webhook summary
+            log.info("📦 Parsed Webhook Event: type={}, txRef={}, amount={}",
+                    webhook.getType(),
+                    webhook.getData() != null ? webhook.getData().getAmount() : null,
+                    webhook.getData() != null ? webhook.getData().getReference() : null
+            );
+
+            // --- Process event ---
             service.handleWebhookEvent(webhook);
+            log.info("✅ Webhook processed successfully");
 
             return ResponseEntity.ok().build(); // Must return 200
         }
         catch (Exception e) {
-            return ResponseEntity.ok().build(); // Always return 200 for webhook
+            log.error("🔥 Error processing webhook: {}", e.getMessage(), e);
+
+            // Flutterwave REQUIRES a 200 response even when errors occur
+            return ResponseEntity.ok().build();
         }
     }
 

@@ -22,6 +22,7 @@ import reactor.util.retry.Retry;
 import javax.net.ssl.SSLException;
 import java.time.Duration;
 
+
 /**
  * Optimized Flutterwave WebClient Config (HTTP/2 + Connection Pooling)
  * - Fixes TLS/SSL resets
@@ -77,15 +78,26 @@ public class FlutterwaveClientConfig {
     }
 
     /* -------------------------------------------------------------
-     *  TOKEN CLIENT – for Flutterwave Experience API OAuth2 token
-     * ------------------------------------------------------------- */
-    @Bean
-    public WebClient flutterwaveTokenClient(WebClient.Builder builder) {
+        *  TOKEN CLIENT – MUST use HTTP/1.1 only (idp.flutterwave.com breaks on HTTP/2)
+        * ------------------------------------------------------------- */
+        public WebClient flutterwaveTokenClient(WebClient.Builder builder) {
         return builder
                 .baseUrl("https://idp.flutterwave.com")
-                .clientConnector(new ReactorClientHttpConnector(httpClient())) // Same fast pool!
+                .clientConnector(new ReactorClientHttpConnector(
+                        HttpClient.create()
+                                .protocol(HttpProtocol.HTTP11)
+                                .responseTimeout(Duration.ofSeconds(30))
+                                .secure(spec -> {
+                                        try {
+                                        spec.sslContext(io.netty.handler.ssl.SslContextBuilder.forClient().build());
+                                        } catch (SSLException e) {
+                                        throw new RuntimeException("SSL configuration failed for Flutterwave token client", e);
+                                        }
+                                })
+                ))
                 .build();
-    }
+        }
+                
 
     /* -------------------------------------------------------------
      *  TEST CLIENT (Static Test Key)

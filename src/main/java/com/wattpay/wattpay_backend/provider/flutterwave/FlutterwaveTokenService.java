@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -20,7 +21,9 @@ public class FlutterwaveTokenService {
 
     private static final Logger log = LoggerFactory.getLogger(FlutterwaveTokenService.class);
 
+    // This is the HTTP/1.1-only client that fixes Connection reset by peer
     private final WebClient flutterwaveTokenClient;
+
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${flutterwave.client-id}")
@@ -29,31 +32,29 @@ public class FlutterwaveTokenService {
     @Value("${flutterwave.client-secret}")
     private String clientSecret;
 
-    // Thread-safe token storage
+    // Volatile for thread-safe visibility
     private volatile String accessToken;
     private volatile Instant expiresAt = Instant.EPOCH;
 
+    /**
+     * Returns a valid access token — refreshes automatically if needed.
+     */
     public String getValidToken() {
-        Instant now = Instant.now();
-
-        // Fast path – token is still valid
-        if (accessToken != null && now.isBefore(expiresAt.minusSeconds(60))) {
+        if (accessToken != null && Instant.now().isBefore(expiresAt.minusSeconds(60))) {
             return accessToken;
         }
 
-        // Slow path – need to refresh
         synchronized (this) {
-            // Double-checked locking – another thread might have refreshed already
-            if (accessToken != null && now.isBefore(expiresAt.minusSeconds(60))) {
+            if (accessToken != null && Instant.now().isBefore(expiresAt.minusSeconds(60))) {
                 return accessToken;
             }
             refreshTokenBlocking();
-            return accessToken;
+            return accessToken; // will be non-null after successful refresh
         }
     }
 
     private void refreshTokenBlocking() {
-        log.info("Refreshing Flutterwave Experience API access token...");
+        log.info("Refreshing Flutterwave Experience API access token from idp.flutterwave.com...");
 
         var form = new LinkedMultiValueMap<String, String>();
         form.add("grant_type", "client_credentials");
@@ -63,19 +64,21 @@ public class FlutterwaveTokenService {
         try {
             String response = flutterwaveTokenClient.post()
                     .uri("/realms/flutterwave/protocol/openid-connect/token")
-                    .contentType(org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .bodyValue(form)
                     .retrieve()
                     .onStatus(
-                        status -> status.is4xxClientError() || status.is5xxServerError(),
-                        resp -> resp.bodyToMono(String.class)
-                                .map(body -> new RuntimeException(
-                                    "Flutterwave token endpoint error: " + resp.statusCode() + " – " + body))
+                            status -> status.is4xxClientError() || status.is5xxServerError(),
+                            resp -> resp.bodyToMono(String.class)
+                                    .map(body -> new RuntimeException(
+                                            "Flutterwave IDP error: " + resp.statusCode() + " — " + body))
                     )
                     .bodyToMono(String.class)
-                    .retryWhen(Retry.backoff(3, Duration.ofSeconds(2))
+                    .retryWhen(Retry.backoff(4, Duration.ofSeconds(2))
                             .maxBackoff(Duration.ofSeconds(10))
-                            .jitter(0.3))
+                            .jitter(0.3)
+                            .doAfterRetry(rs -> log.warn("Retry {}/4 after failure: {}", rs.totalRetries(), rs.failure().getMessage()))
+                    )
                     .block(Duration.ofSeconds(20));
 
             if (response == null || response.isBlank()) {
@@ -83,11 +86,11 @@ public class FlutterwaveTokenService {
             }
 
             JsonNode json = mapper.readTree(response);
-            String newToken = json.path("access_token").asText();
+            String newToken = json.path("access_token").asText(null);
             int expiresIn = json.path("expires_in").asInt(3600);
 
-            if (newToken.isBlank()) {
-                throw new RuntimeException("access_token missing in Flutterwave response");
+            if (newToken == null || newToken.isBlank()) {
+                throw new RuntimeException("Missing or empty access_token in Flutterwave response: " + response);
             }
 
             this.accessToken = newToken;
@@ -96,16 +99,15 @@ public class FlutterwaveTokenService {
             log.info("Flutterwave token refreshed successfully. Valid for {} seconds", expiresIn);
 
         } catch (Exception e) {
-            log.error("Failed to refresh Flutterwave token", e);
+            log.error("Failed to refresh Flutterwave access token", e);
 
-            // If we have an old token, keep using it temporarily
             if (accessToken != null) {
                 log.warn("Continuing with stale token due to refresh failure");
-                return;
+                return; // don’t crash the app
             }
 
-            // First-time failure → fatal
-            throw new IllegalStateException("Unable to obtain Flutterwave access token on startup", e);
+            // First-time failure — fail fast
+            throw new IllegalStateException("Cannot obtain Flutterwave access token on startup — check client-id/secret", e);
         }
     }
 }

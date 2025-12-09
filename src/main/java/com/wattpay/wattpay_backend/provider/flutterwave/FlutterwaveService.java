@@ -610,77 +610,111 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     // ------------------------------
 
     private void processSuccessfulPayment(FlutterwaveWebhook.WebhookData data) throws JsonProcessingException {
-        log.info("Processing successful payment {}", data.getId());
+
+        // ----------- BASIC EVENT INFO ---------------
+        log.info("🔔 Webhook: Processing successful payment {}", data.getId());
 
         String chargeId = data.getId();
         String traceId = FlutterwaveUtils.randomAlphanumeric(32);
         String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
 
-        // 🔍 Verify payment details via Flutterwave API
-        Map<String, Object> verifyResponse = verifyCharge(chargeId, traceId, idempotencyKey);
+        // Extract basic fields from webhook
+        BigDecimal webhookAmount = BigDecimal.valueOf(data.getAmount());
+        String reference = data.getReference();
+        String customerFwId = data.getCustomer().getId(); // Correct path if using your DTO
 
-        // Extract main charge object
-        List<Map<String, Object>> dataList = (List<Map<String, Object>>) verifyResponse.get("data");
-        if (dataList == null || dataList.isEmpty()) {
-            log.error("verifyCharge returned empty data for charge {}", chargeId);
-            return;
-        }
+        log.debug("🔍 Webhook chargeId={}, reference={}, amount={}, fwCustomerId={}",
+                chargeId, reference, webhookAmount, customerFwId);
 
-        Map<String, Object> charge = dataList.get(0);
+        // ----------- FIND USER (early) ---------------
+        User user = userRepository.findByFwCustomerId(customerFwId)
+                .orElseThrow(() -> {
+                    log.error("❌ No user found for fwCustomerId {}", customerFwId);
+                    return new RuntimeException("User not found for fwCustomerId: " + customerFwId);
+                });
 
-        // -------------------------
-        // 🔍 Extract fields
-        // -------------------------
-        BigDecimal amount = new BigDecimal(String.valueOf(charge.get("amount")));
-        String reference = (String) charge.get("reference");
-        String customerId = (String) charge.get("customer_id");
-        String status = (String) charge.get("status");
-        String paymentMethod =
-                (String) ((Map<String, Object>) charge.get("payment_method_details")).get("type");
-
-        if (!"succeeded".equalsIgnoreCase(status)) {
-            log.warn("Charge {} did not succeed, skipping", chargeId);
-            return;
-        }
-
-        // -------------------------
-        // 🔍 Find the user via FW customer_id
-        // -------------------------
-        User user = userRepository.findByFwCustomerId(customerId)
-                .orElseThrow(() -> new RuntimeException("User not found for fwCustomerId: " + customerId));
-
-        // -------------------------
-        // 💰 Credit User Wallet
-        // -------------------------
-        BigDecimal oldBalance = user.getWalletBalance();
-        BigDecimal newBalance = oldBalance.add(amount);
-        user.setWalletBalance(newBalance);
-        userRepository.save(user);
-
-        // -------------------------
-        // 🧾 Save Transaction
-        // -------------------------
-        String metadataJson = mapper.writeValueAsString(charge);
+        // ----------- SAVE TRANSACTION AS PENDING FIRST ---------------
         Transaction tx = Transaction.builder()
                 .reference(reference)
                 .description("Wallet Top-up")
-                .amount(amount)
+                .amount(webhookAmount)
                 .type(TransactionType.CREDIT)
                 .paymentType("TOPUP")
-                .paymentMethod(paymentMethod)
-                .status(TransactionStatus.SUCCESS)
+                .paymentMethod("UNKNOWN") // update later after verify
+                .status(TransactionStatus.PENDING)
                 .provider("FLUTTERWAVE")
                 .providerReference(chargeId)
                 .timestamp(LocalDateTime.now())
                 .user(user)
-                .metadata(metadataJson) // save full JSON as text
-                .completedAt(LocalDateTime.now())
+                .metadata(mapper.writeValueAsString(data)) // Save webhook JSON
                 .build();
 
+        tx = transactionRepository.save(tx);
+
+        log.info("🟡 Transaction saved as PENDING: {}", tx.getReference());
+
+        // ----------- CALL VERIFY CHARGE ---------------
+        log.info("📡 Calling verifyCharge for {}", chargeId);
+        Map<String, Object> verifyResponse = verifyCharge(chargeId, traceId, idempotencyKey);
+
+        log.debug("📨 Raw verifyCharge response = {}", verifyResponse);
+
+        // Extract data array
+        List<Map<String, Object>> dataList =
+                (List<Map<String, Object>>) verifyResponse.get("data");
+
+        if (dataList == null || dataList.isEmpty()) {
+            log.error("❌ verifyCharge returned EMPTY data for charge {}", chargeId);
+
+            tx.setStatus(TransactionStatus.FAILED);
+            tx.setMetadata("verifyCharge returned empty data");
+            transactionRepository.save(tx);
+
+            return;
+        }
+
+        Map<String, Object> charge = dataList.get(0);
+        log.debug("🔍 verifyCharge parsed charge object = {}", charge);
+
+        // ----------- EXTRACT VERIFIED FIELDS ---------------
+        String status = (String) charge.get("status");
+        BigDecimal verifiedAmount = new BigDecimal(String.valueOf(charge.get("amount")));
+
+        Map<String, Object> pm = (Map<String, Object>) charge.get("payment_method_details");
+        String paymentMethod = pm != null ? (String) pm.get("type") : "UNKNOWN";
+
+        log.info("🔎 Verified Charge → status={}, amount={}, method={}",
+                status, verifiedAmount, paymentMethod);
+
+        // ----------- UPDATE TRANSACTION PAYMENT METHOD ---------------
+        tx.setPaymentMethod(paymentMethod);
+
+        // ----------- CHECK STATUS ---------------
+        if (!"succeeded".equalsIgnoreCase(status)) {
+            log.warn("⚠ verifyCharge shows charge {} NOT successful → marking FAILED", chargeId);
+
+            tx.setStatus(TransactionStatus.FAILED);
+            tx.setCompletedAt(LocalDateTime.now());
+            tx.setMetadata(mapper.writeValueAsString(charge));
+            transactionRepository.save(tx);
+            return;
+        }
+
+        // ----------- CREDIT WALLET (ONLY AFTER VERIFIED SUCCESS) ---------------
+        BigDecimal oldBalance = user.getWalletBalance();
+        BigDecimal newBalance = oldBalance.add(verifiedAmount);
+        user.setWalletBalance(newBalance);
+        userRepository.save(user);
+
+        log.info("💰 Wallet funded {} → new balance {}", verifiedAmount, newBalance);
+
+        // ----------- FINALIZE TRANSACTION AS SUCCESS ---------------
+        tx.setStatus(TransactionStatus.SUCCESS);
+        tx.setCompletedAt(LocalDateTime.now());
+        tx.setMetadata(mapper.writeValueAsString(charge));
         transactionRepository.save(tx);
 
-        log.info("Wallet funded: NGN {} for user {}", amount, user.getEmail());
-        log.info("Transaction saved: {}", tx.getReference());
+        log.info("🟢 Transaction SUCCESS: {}", tx.getReference());
     }
 
     // ------------------------------

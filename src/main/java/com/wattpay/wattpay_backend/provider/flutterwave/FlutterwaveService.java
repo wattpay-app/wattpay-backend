@@ -659,26 +659,15 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         log.debug("📨 Raw verifyCharge response = {}", verifyResponse);
 
-        // Extract data array
-        List<Map<String, Object>> dataList =
-                (List<Map<String, Object>>) verifyResponse.get("data");
+        // ---------- FW RETURNS A SINGLE FLAT OBJECT ----------
+        Map<String, Object> charge = verifyResponse;
 
-        if (dataList == null || dataList.isEmpty()) {
-            log.error("❌ verifyCharge returned EMPTY data for charge {}", chargeId);
+        log.debug("🔍 Parsed verifyCharge charge object = {}", charge);
 
-            tx.setStatus(TransactionStatus.FAILED);
-            tx.setMetadata("verifyCharge returned empty data");
-            transactionRepository.save(tx);
-
-            return;
-        }
-
-        Map<String, Object> charge = dataList.get(0);
-        log.debug("🔍 verifyCharge parsed charge object = {}", charge);
-
-        // ----------- EXTRACT VERIFIED FIELDS ---------------
         String status = (String) charge.get("status");
         BigDecimal verifiedAmount = new BigDecimal(String.valueOf(charge.get("amount")));
+        // String reference = (String) charge.get("reference");
+        // String customerId = (String) charge.get("customer_id");
 
         Map<String, Object> pm = (Map<String, Object>) charge.get("payment_method_details");
         String paymentMethod = pm != null ? (String) pm.get("type") : "UNKNOWN";

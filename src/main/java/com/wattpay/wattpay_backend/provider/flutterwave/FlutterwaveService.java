@@ -45,15 +45,23 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     private final FlutterwaveClient client;
     private final ObjectMapper mapper = new ObjectMapper();
     private final FlutterwaveConfig config;
-    
 
-    ProcessedWebhooksRepository processedWebhooksRepository;
-    UserRepository userRepository;
-    TransactionRepository transactionRepository;
+    private final ProcessedWebhooksRepository processedWebhooksRepository;
+    private final UserRepository userRepository;
+    private final TransactionRepository transactionRepository;
 
-    public FlutterwaveService(FlutterwaveClient client, FlutterwaveConfig config) {
+    public FlutterwaveService(
+            FlutterwaveClient client,
+            FlutterwaveConfig config,
+            ProcessedWebhooksRepository processedWebhooksRepository,
+            UserRepository userRepository,
+            TransactionRepository transactionRepository
+    ) {
         this.client = client;
         this.config = config;
+        this.processedWebhooksRepository = processedWebhooksRepository;
+        this.userRepository = userRepository;
+        this.transactionRepository = transactionRepository;
     }
 
     @Override

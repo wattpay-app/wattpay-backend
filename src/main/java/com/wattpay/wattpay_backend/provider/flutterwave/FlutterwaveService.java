@@ -3,6 +3,7 @@ package com.wattpay.wattpay_backend.provider.flutterwave;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -597,6 +598,10 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                 }
                 break;
 
+            case "transfer.disburse":
+                processPayoutWebhook(data);
+                break;
+
             default:
                 log.warn("Unhandled webhook event type: {}", eventType);
         }
@@ -722,4 +727,148 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                 .build()
         );
     }
+
+
+    // ------------------------------
+    // Outflow
+    // ------------------------------
+    public Map<String, Object> initiatePayout(Map<String, Object> payoutRequest, String traceId, String idempotencyKey) {
+        try {
+            // String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+            // String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+            // Build headers
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+            headers.put("X-Trace-Id", traceId);
+            headers.put("X-Idempotency-Key", idempotencyKey);
+
+            log.info("📤 Initiating payout with TraceId={} and IdempotencyKey={}", traceId, idempotencyKey);
+            log.debug("📦 Payout Payload: {}", payoutRequest);
+
+            // Convert to JSON
+            JSONObject body = new JSONObject(payoutRequest);
+
+            // Hit Flutterwave /direct-transfers endpoint
+            JSONObject response = client.post(
+                    "/direct-transfers",
+                    body,
+                    headers,
+                    FlutterwaveEnvironment.EXPERIENCE
+            );
+
+            log.info("📥 Flutterwave payout response: {}", response);
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Flutterwave payout failed: " + response);
+            }
+
+            return response.getJSONObject("data").toMap();
+
+        } catch (Exception e) {
+            log.error("❌ Error initiating payout", e);
+            throw new RuntimeException("Error initiating payout: " + e.getMessage(), e);
+        }
+    }
+
+    public Map<String, Object> getBanks(String country) {
+        try {
+            // Build query string
+            String endpoint = "/banks?country=" + country;
+
+            // Headers
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+
+            log.info("📤 Fetching banks for country={}", country);
+
+            JSONObject response = client.get(
+                    endpoint,
+                    headers,
+                    FlutterwaveEnvironment.EXPERIENCE
+            );
+
+            log.info("📥 Flutterwave banks response: {}", response);
+
+            // Validate status
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to fetch banks: " + response);
+            }
+
+            // Convert "data" array to Java List<Map<String,Object>>
+            return Map.of(
+                    "status", "success",
+                    "banks", response.getJSONArray("data").toList()
+            );
+
+        } catch (Exception e) {
+            log.error("❌ Error retrieving banks", e);
+            throw new RuntimeException("Error retrieving banks: " + e.getMessage(), e);
+        }
+    }
+
+
+    @Transactional
+    public void processPayoutWebhook(FlutterwaveWebhook.WebhookData data) throws JsonProcessingException {
+
+        log.info("🔔 Webhook: Processing payout {}", data.getId());
+        log.debug("📦 Full payout webhook payload: {}", mapper.writeValueAsString(data));
+
+        String reference = data.getReference();
+        String fwStatus = data.getStatus();
+        BigDecimal amount = BigDecimal.valueOf(data.getAmount());
+
+        // -----------------------------
+        // 1. Find the original payout transaction
+        // -----------------------------
+        Transaction tx = transactionRepository.findByReference(reference)
+                .orElseThrow(() -> {
+                    log.error("❌ No transaction found for payout reference {}", reference);
+                    return new RuntimeException("Payout transaction not found: " + reference);
+                });
+
+        User user = tx.getUser();
+
+        log.info("🧾 Found payout tx={} user={} amount={} type={}",
+                tx.getId(), user.getEmail(), amount, fwStatus);
+
+        // -----------------------------
+        // 2. SUCCESS handling
+        // -----------------------------
+        if ("SUCCESSFUL".equalsIgnoreCase(fwStatus)) {
+
+            tx.setStatus(TransactionStatus.SUCCESS);
+            tx.setCompletedAt(LocalDateTime.now());
+            tx.setMetadata(mapper.writeValueAsString(data));
+            transactionRepository.save(tx);
+
+            log.info("🟢 Payout SUCCESS | ref={} | amount={}", reference, amount);
+            return;
+        }
+
+        // -----------------------------
+        // 3. FAILED handling → refund wallet
+        // -----------------------------
+        log.warn("🔴 Payout FAILED | ref={} | restoring wallet", reference);
+
+        // refund wallet only if method = WALLET
+        if ("WALLET".equalsIgnoreCase(tx.getPaymentMethod())) {
+
+            BigDecimal old = user.getWalletBalance();
+            BigDecimal updated = old.add(amount);
+
+            user.setWalletBalance(updated);
+            userRepository.save(user);
+
+            log.info("💰 Wallet refunded | before={} | after={}", old, updated);
+        }
+
+        tx.setStatus(TransactionStatus.FAILED);
+        tx.setCompletedAt(LocalDateTime.now());
+        tx.setMetadata(mapper.writeValueAsString(data));
+        transactionRepository.save(tx);
+
+        log.info("❌ Payout marked FAILED in DB | ref={}", reference);
+    }
+
 }

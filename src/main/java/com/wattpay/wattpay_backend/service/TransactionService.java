@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wattpay.wattpay_backend.config.FlutterwaveConfig;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
+import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.exception.CustomException;
@@ -885,6 +886,176 @@ public class TransactionService {
         } catch (Exception e) {
             log.error("❌ Failed to create virtual account", e);
             throw new RuntimeException("Failed to create virtual account: " + e.getMessage());
+        }
+    }
+
+
+    @Transactional
+    public TransactionResponse initiatePayout(String userEmail, PayoutRequest request) {
+
+        String reference = "WP-PAYOUT-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+
+        log.debug("➡️ initiatePayout() called | user={} | request={}", userEmail, request);
+
+        try {
+            // ----------------------------------------------------------
+            // 1. LOAD USER
+            // ----------------------------------------------------------
+            var user = userRepository.findByEmail(userEmail)
+                    .orElseThrow(() -> new UsernameNotFoundException("User not found: " + userEmail));
+
+            log.debug("👤 Loaded User | id={} | walletBalance={}",
+                    user.getId(), user.getWalletBalance());
+
+            Map<String, Object> metadata = request.getMetadata() != null ? request.getMetadata() : new HashMap<>();
+
+            TransactionType transactionType = TransactionType.DEBIT;
+
+            // ----------------------------------------------------------
+            // 2. BUILD PENDING TRANSACTION
+            // ----------------------------------------------------------
+            Transaction tx = Transaction.builder()
+                    .amount(request.getAmount())
+                    .description(request.getDescription())
+                    .reference(reference)
+                    .paymentType("PAYOUT")
+                    .paymentMethod(request.getPayoutMethod().toUpperCase())
+                    .type(transactionType)
+                    .provider("FLUTTERWAVE PAYOUT")
+                    .status(TransactionStatus.PENDING)
+                    .metadata(mapper.writeValueAsString(metadata))
+                    .user(user)
+                    .createdAt(LocalDateTime.now())
+                    .build();
+
+            log.debug("📝 Creating PENDING transaction | reference={} | payload={}", reference, tx);
+
+            transactionRepository.saveAndFlush(tx);
+
+            log.debug("💾 Transaction saved (PENDING) | txId={}", tx.getId());
+
+
+            // ----------------------------------------------------------
+            // 3. HANDLE WALLET DEDUCTION
+            // ----------------------------------------------------------
+            if ("WALLET".equalsIgnoreCase(request.getPayoutMethod())) {
+
+                BigDecimal currentBalance = user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
+                BigDecimal payoutAmount = request.getAmount();
+
+                log.debug("💰 Wallet Deduction Check | currentBalance={} | payoutAmount={}",
+                        currentBalance, payoutAmount);
+
+                if (currentBalance.compareTo(payoutAmount) < 0) {
+                    log.warn("🚫 Insufficient wallet balance | user={} | balance={} | needed={}",
+                            userEmail, currentBalance, payoutAmount);
+                    throw new CustomException("Insufficient wallet balance", HttpStatus.BAD_REQUEST);
+                }
+
+                BigDecimal newBalance = currentBalance.subtract(payoutAmount);
+                user.setWalletBalance(newBalance);
+                userRepository.saveAndFlush(user);
+
+                log.info("💸 Wallet Payout | user={} | before={} | after={}",
+                        userEmail, currentBalance, newBalance);
+            }
+
+
+            // ----------------------------------------------------------
+            // 4. BUILD FLUTTERWAVE PAYOUT PAYLOAD
+            // ----------------------------------------------------------
+            Map<String, Object> payoutPayload = new HashMap<>();
+            payoutPayload.put("action", "instant");
+            payoutPayload.put("type", "bank");
+            payoutPayload.put("narration", request.getNarration());
+            payoutPayload.put("reference", reference);
+
+            Map<String, Object> paymentInstruction = new HashMap<>();
+            paymentInstruction.put("source_currency", request.getSourceCurrency());
+            paymentInstruction.put("destination_currency", request.getDestinationCurrency());
+            paymentInstruction.put("amount", Map.of(
+                    "value", request.getAmount(),
+                    "applies_to", "destination_currency"
+            ));
+
+            Map<String, Object> recipient = new HashMap<>();
+            recipient.put("type", "bank");
+            recipient.put("currency", request.getDestinationCurrency());
+            recipient.put("bank", Map.of(
+                    "code", request.getBankCode(),
+                    "account_number", request.getAccountNumber()
+            ));
+
+            paymentInstruction.put("recipient", recipient);
+            payoutPayload.put("payment_instruction", paymentInstruction);
+
+            log.debug("📦 Built Flutterwave Payout Payload = {}", payoutPayload);
+
+
+            // ----------------------------------------------------------
+            // 5. CALL FLUTTERWAVE
+            // ----------------------------------------------------------
+            String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+            String idempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+            log.debug("🌐 Calling flutterwaveService.initiatePayout | traceId={} | idempotencyKey={}",
+                    traceId, idempotencyKey);
+
+            Map<String, Object> fwResponse =
+                    flutterwaveService.initiatePayout(payoutPayload, traceId, idempotencyKey);
+
+            log.info("✅ Payout initiated successfully | fwId={} | ref={}",
+                    fwResponse.get("id"), reference);
+
+            log.debug("📥 Flutterwave Raw Response = {}", fwResponse);
+
+
+            // ----------------------------------------------------------
+            // 6. UPDATE TRANSACTION METADATA
+            // ----------------------------------------------------------
+            metadata.put("fwPayoutResponse", fwResponse);
+            metadata.put("fwPayoutId", fwResponse.get("id"));
+            metadata.put("destinationAccount", request.getAccountNumber());
+            metadata.put("bankCode", request.getBankCode());
+
+            tx.setMetadata(mapper.writeValueAsString(metadata));
+            tx.setProviderReference((String) fwResponse.get("id"));
+            tx.setStatus(TransactionStatus.PENDING);
+            tx.setUpdatedAt(LocalDateTime.now());
+
+            transactionRepository.saveAndFlush(tx);
+
+            log.debug("💾 Transaction updated with FW Response | txId={} | fwId={}",
+                    tx.getId(), fwResponse.get("id"));
+
+            return new TransactionResponse("PAYOUT_PENDING", reference);
+
+        } catch (CustomException e) {
+            log.error("Payout business rule failure: {}", e.getMessage());
+            throw e;
+        } catch (Exception e) {
+            log.error("❌ Error initiating payout", e);
+            throw new CustomException("Error initiating payout: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+
+
+    public List<Map<String, Object>> getBanks(String country) {
+        try {
+            log.info("🔍 Retrieving banks for country={}", country);
+
+            Map<String, Object> response = flutterwaveService.getBanks(country);
+
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> banks = (List<Map<String, Object>>) response.get("banks");
+
+            return banks;
+
+        } catch (Exception e) {
+            log.error("❌ Failed to retrieve banks: {}", e.getMessage());
+            throw new CustomException("Failed to retrieve banks", HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

@@ -2,6 +2,7 @@ package com.wattpay.wattpay_backend.controller;
 
 import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
+import com.wattpay.wattpay_backend.dto.responses.OutflowTransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
@@ -329,12 +330,13 @@ public class TransactionController {
         // -----------------------------------------------------
         // 🔥 Process payout
         // -----------------------------------------------------
-        TransactionResponse response = transactionService.initiatePayout(userEmail, payload);
+        OutflowTransactionResponse response = transactionService.initiatePayout(userEmail, payload);
 
         return ResponseEntity.ok(Map.of(
                 "status", "success",
                 "message", "Payout initiated",
-                "data", response
+                "data", response,
+                "transaction", response.getTransaction()
         ));
         }
 

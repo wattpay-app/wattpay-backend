@@ -7,6 +7,7 @@ import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
+import com.wattpay.wattpay_backend.dto.responses.OutflowTransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.exception.CustomException;
 import com.wattpay.wattpay_backend.model.*;
@@ -891,7 +892,7 @@ public class TransactionService {
 
 
     @Transactional
-    public TransactionResponse initiatePayout(String userEmail, PayoutRequest request) {
+    public OutflowTransactionResponse initiatePayout(String userEmail, PayoutRequest request) {
 
         String reference = "WP-PAYOUT-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
 
@@ -1044,7 +1045,14 @@ public class TransactionService {
                 log.warn("⚠️ Could not extract recipient name from FW response");
             }
 
-            return new TransactionResponse("PAYOUT_PENDING", reference, receiverName);
+            // return new TransactionResponse("PAYOUT_PENDING", reference, receiverName);
+
+            return new OutflowTransactionResponse(
+                    "PAYOUT_PENDING",
+                    reference,
+                    receiverName,
+                    tx   // ← full transaction object
+            );
 
         } catch (CustomException e) {
             log.error("Payout business rule failure: {}", e.getMessage());

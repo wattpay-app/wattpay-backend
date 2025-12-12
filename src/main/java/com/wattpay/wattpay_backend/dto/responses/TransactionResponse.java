@@ -8,4 +8,5 @@ import lombok.Data;
 public class TransactionResponse {
     private String checkoutUrl;
     private String reference;
+    private String reciever;
 }

@@ -160,7 +160,7 @@ public class TransactionService {
 
                 log.info("⚡ WALLET payment processed | user={} | ref={} | fwStatus={}", userEmail, reference, fwStatus);
 
-                return new TransactionResponse(tx.getStatus().name(), billResponse.getData().getTx_ref());
+                return new TransactionResponse(tx.getStatus().name(), billResponse.getData().getTx_ref(), fwStatus);
             }
 
 
@@ -192,7 +192,7 @@ public class TransactionService {
 
             String link = json.path("data").path("link").asText();
             log.info("✅ Flutterwave {} payment initiated | link={}", request.getPaymentType(), link);
-            return new TransactionResponse(link, reference);
+            return new TransactionResponse(link, reference, json.path("status").asText());
 
         } catch (CustomException e) {
             log.error("Payment failed due to business rule", e.getMessage());
@@ -1028,7 +1028,23 @@ public class TransactionService {
             log.debug("💾 Transaction updated with FW Response | txId={} | fwId={}",
                     tx.getId(), fwResponse.get("id"));
 
-            return new TransactionResponse("PAYOUT_PENDING", reference);
+            // ----------------------------------------------------------
+            // 7. EXTRACT RECIPIENT NAME FROM FW RESPONSE
+            // ----------------------------------------------------------
+            String receiverName = "";
+            try {
+                Map<String, Object> recipientDetails = (Map<String, Object>) fwResponse.get("recipient");
+                if (recipientDetails != null && recipientDetails.get("name") instanceof Map) {
+                    Map<String, Object> nameMap = (Map<String, Object>) recipientDetails.get("name");
+                    String first = nameMap.getOrDefault("first", "").toString();
+                    String last = nameMap.getOrDefault("last", "").toString();
+                    receiverName = (first + " " + last).trim();
+                }
+            } catch (Exception ex) {
+                log.warn("⚠️ Could not extract recipient name from FW response");
+            }
+
+            return new TransactionResponse("PAYOUT_PENDING", reference, receiverName);
 
         } catch (CustomException e) {
             log.error("Payout business rule failure: {}", e.getMessage());

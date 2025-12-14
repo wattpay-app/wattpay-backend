@@ -1,7 +1,7 @@
 package com.wattpay.wattpay_backend.controller;
 
 import com.wattpay.wattpay_backend.dto.requests.ChangePasswordRequest;
-import com.wattpay.wattpay_backend.dto.requests.ProfilePhotoUpdateRequest;
+import com.wattpay.wattpay_backend.dto.requests.UpdateFcmTokenRequest;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
 import com.wattpay.wattpay_backend.model.User;
@@ -76,4 +76,25 @@ public class UserController {
         String email = authentication.getName();
         return ResponseEntity.ok(userService.updateWalletBalance(email, amount, type, description));
     }
+
+
+    @PostMapping("/fcm-token")
+    public ResponseEntity<Void> updateFcmToken(
+            Authentication authentication,
+            @RequestBody UpdateFcmTokenRequest request
+    ) {
+        String email = authentication.getName();
+        userService.saveOrUpdateFcmToken(email, request);
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/fcm-token/remove")
+    public ResponseEntity<Void> removeFcmToken(
+            @RequestParam String fcmToken
+    ) {
+        userService.removeFcmToken(fcmToken);
+        return ResponseEntity.ok().build();
+    }
+
+
 }

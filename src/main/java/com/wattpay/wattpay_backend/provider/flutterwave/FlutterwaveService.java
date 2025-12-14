@@ -14,6 +14,7 @@ import com.wattpay.wattpay_backend.dto.requests.FlutterwaveWebhook;
 import com.wattpay.wattpay_backend.model.ProcessedWebhook;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.model.UserDeviceToken;
 import com.wattpay.wattpay_backend.provider.base.FlutterwaveBillProviderClient;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillCategoryResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillItemResponse;
@@ -26,7 +27,9 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillerResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
 import com.wattpay.wattpay_backend.repository.ProcessedWebhooksRepository;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
+import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.service.FirebaseNotificationService;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -51,18 +54,25 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     private final UserRepository userRepository;
     private final TransactionRepository transactionRepository;
 
+    private final FirebaseNotificationService firebaseNotificationService;
+    private final UserDeviceTokenRepository userDeviceTokenRepository;
+
     public FlutterwaveService(
             FlutterwaveClient client,
             FlutterwaveConfig config,
             ProcessedWebhooksRepository processedWebhooksRepository,
             UserRepository userRepository,
-            TransactionRepository transactionRepository
+            TransactionRepository transactionRepository,
+            FirebaseNotificationService firebaseNotificationService,
+            UserDeviceTokenRepository userDeviceTokenRepository
     ) {
         this.client = client;
         this.config = config;
         this.processedWebhooksRepository = processedWebhooksRepository;
         this.userRepository = userRepository;
         this.transactionRepository = transactionRepository;
+        this.firebaseNotificationService = firebaseNotificationService;
+        this.userDeviceTokenRepository = userDeviceTokenRepository;
     }
 
     @Override
@@ -160,6 +170,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         // keep a rawResponse string field for persistence
         response.setRawResponse(res.toString());
+        
         return response;
     }
 
@@ -702,6 +713,15 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         log.info("💰 Wallet funded {} → new balance {}", verifiedAmount, newBalance);
 
+        // ----------- SEND PUSH NOTIFICATION ---------------
+        List<UserDeviceToken> devices = userDeviceTokenRepository.findAllByUser(user);
+
+        firebaseNotificationService.sendCreditNotification(
+                devices,
+                verifiedAmount.toPlainString(),
+                newBalance.toPlainString()
+        );
+
         // ----------- FINALIZE TRANSACTION AS SUCCESS ---------------
         tx.setStatus(TransactionStatus.SUCCESS);
         tx.setCompletedAt(LocalDateTime.now());
@@ -829,6 +849,9 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         User user = tx.getUser();
 
+        List<UserDeviceToken> senderDevices =
+            userDeviceTokenRepository.findAllByUser(user);
+
         log.info("🧾 Found payout tx={} user={} amount={} type={}",
                 tx.getId(), user.getEmail(), amount, fwStatus);
 
@@ -841,6 +864,14 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             tx.setCompletedAt(LocalDateTime.now());
             tx.setMetadata(mapper.writeValueAsString(data));
             transactionRepository.save(tx);
+
+            // 🔔 PUSH: sender
+            firebaseNotificationService.sendPayoutSuccess(
+                    senderDevices,
+                    amount.toPlainString(),
+                    // tx.getRecipientName() // or bank name / account
+                    data.getCustomer().getEmail()
+            );
 
             log.info("🟢 Payout SUCCESS | ref={} | amount={}", reference, amount);
             return;
@@ -859,6 +890,13 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
             user.setWalletBalance(updated);
             userRepository.save(user);
+
+            // 🔔 PUSH: refund
+            firebaseNotificationService.sendPayoutRefund(
+                    senderDevices,
+                    amount.toPlainString(),
+                    updated.toPlainString()
+            );
 
             log.info("💰 Wallet refunded | before={} | after={}", old, updated);
         }

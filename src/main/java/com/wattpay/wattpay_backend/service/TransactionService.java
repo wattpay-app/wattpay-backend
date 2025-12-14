@@ -18,6 +18,7 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillStatusResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
+import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
 
@@ -61,6 +62,9 @@ public class TransactionService {
     private final ObjectMapper mapper = new ObjectMapper();
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
+
+    private final FirebaseNotificationService firebaseNotificationService;
+    private final UserDeviceTokenRepository userDeviceTokenRepository;
     
 
     @Autowired
@@ -151,6 +155,19 @@ public class TransactionService {
                 // 🔥 Set transaction status appropriately
                 if (fwStatus.equals("success")) {
                     tx.setStatus(TransactionStatus.SUCCESS);
+
+                    // 🔔 SEND PUSH NOTIFICATION
+                    List<UserDeviceToken> devices =
+                            userDeviceTokenRepository.findAllByUser(user);
+
+                    String billName =
+                            (String) meta.getOrDefault("billerName", request.getDescription());
+
+                    firebaseNotificationService.sendBillPaymentSuccess(
+                            devices,
+                            billName,
+                            request.getAmount().toPlainString()
+                    );
                 } else {
                     tx.setStatus(TransactionStatus.PENDING); // Flutterwave will callback later
                 }

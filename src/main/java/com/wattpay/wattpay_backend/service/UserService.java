@@ -2,14 +2,16 @@ package com.wattpay.wattpay_backend.service;
 
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.ChangePasswordRequest;
-import com.wattpay.wattpay_backend.dto.requests.ProfilePhotoUpdateRequest;
+import com.wattpay.wattpay_backend.dto.requests.UpdateFcmTokenRequest;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
 import com.wattpay.wattpay_backend.dto.responses.TransactionDTO;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.model.UserDeviceToken;
 import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
+import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
 
@@ -26,9 +28,10 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -38,6 +41,8 @@ public class UserService {
     private final TransactionRepository transactionRepository;
     private final PasswordEncoder passwordEncoder;
     private final WalletRepository walletRepository;
+    private final UserDeviceTokenRepository userDeviceTokenRepository;
+
 
     // ✅ Inject upload directory path from application.yml
     @Value("${file.upload-dir}")
@@ -202,5 +207,44 @@ public class UserService {
         }
     }
 
+    @Transactional
+    public void saveOrUpdateFcmToken(String email, UpdateFcmTokenRequest request) {
+        User user = getUserByEmail(email);
+
+        userDeviceTokenRepository
+            .findByUserAndFcmToken(user, request.getFcmToken())
+            .ifPresentOrElse(
+                token -> {
+                    token.setLastUsedAt(LocalDateTime.now());
+                    token.setDeviceId(request.getDeviceId());
+                    token.setPlatform(request.getPlatform());
+                },
+                () -> {
+                    UserDeviceToken token = UserDeviceToken.builder()
+                            .user(user)
+                            .fcmToken(request.getFcmToken())
+                            .deviceId(request.getDeviceId())
+                            .platform(request.getPlatform())
+                            .createdAt(LocalDateTime.now())
+                            .lastUsedAt(LocalDateTime.now())
+                            .build();
+                    userDeviceTokenRepository.save(token);
+                }
+            );
+    }
+
+
+    @Transactional
+    public void removeFcmToken(String fcmToken) {
+        userDeviceTokenRepository.deleteByFcmToken(fcmToken);
+    }
+
+
+    public List<String> getUserFcmTokens(User user) {
+        return userDeviceTokenRepository.findAllByUser(user)
+                .stream()
+                .map(UserDeviceToken::getFcmToken)
+                .toList();
+    }
 
 }

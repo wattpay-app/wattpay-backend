@@ -76,3 +76,6 @@ flutterwave:
 
 file:
   upload-dir: uploads/profile_photos
+
+firebase:
+  service-account-path: firebase/wattpay-d8a85-firebase-adminsdk-fbsvc-04a6b2a5f0.json

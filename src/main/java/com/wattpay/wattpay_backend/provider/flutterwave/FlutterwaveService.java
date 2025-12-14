@@ -870,7 +870,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                     senderDevices,
                     amount.toPlainString(),
                     // tx.getRecipientName() // or bank name / account
-                    data.getCustomer().getEmail()
+                    data.getReference()
             );
 
             log.info("🟢 Payout SUCCESS | ref={} | amount={}", reference, amount);

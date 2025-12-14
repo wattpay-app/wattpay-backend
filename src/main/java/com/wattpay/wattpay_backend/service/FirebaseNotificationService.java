@@ -31,11 +31,11 @@ public class FirebaseNotificationService {
 
                 MulticastMessage message = MulticastMessage.builder()
                         .setNotification(Notification.builder()
-                                .setTitle("Wallet Credited 💰")
+                                .setTitle("Wallet Credited")
                                 .setBody("₦" + amount + " has been added to your wallet")
                                 .build()
                         )
-                        .putData("type", "WALLET_CREDIT")
+                        .putData("type", "WALLET_CREDIT  ✅")
                         .putData("amount", amount)
                         .putData("balance", newBalance)
                         .addAllTokens(tokens)
@@ -64,36 +64,36 @@ public class FirebaseNotificationService {
         }
 
 
-    public void sendPayoutSuccess(
-            List<UserDeviceToken> devices,
-            String amount,
-            String recipient
-    ) {
-        send(devices,
-                "Transfer Successful ✅",
-                "₦" + amount + " sent to " + recipient,
-                Map.of(
-                        "type", "PAYOUT_SUCCESS",
-                        "amount", amount
-                )
-        );
-    }
+        public void sendPayoutSuccess(
+                List<UserDeviceToken> devices,
+                String amount,
+                String recipient
+        ) {
+                send(devices,
+                        "Transfer Successful ✅",
+                        "₦" + amount + " sent to " + recipient,
+                        Map.of(
+                                "type", "PAYOUT_SUCCESS",
+                                "amount", amount
+                        )
+                );
+        }
 
-    public void sendPayoutRefund(
-            List<UserDeviceToken> devices,
-            String amount,
-            String balance
-    ) {
-        send(devices,
-                "Transfer Failed ❌",
-                "₦" + amount + " has been refunded to your wallet",
-                Map.of(
-                        "type", "PAYOUT_REFUND",
-                        "amount", amount,
-                        "balance", balance
-                )
-        );
-    }
+        public void sendPayoutRefund(
+                List<UserDeviceToken> devices,
+                String amount,
+                String balance
+        ) {
+                send(devices,
+                        "Transfer Failed ❌",
+                        "₦" + amount + " has been refunded to your wallet",
+                        Map.of(
+                                "type", "PAYOUT_REFUND",
+                                "amount", amount,
+                                "balance", balance
+                        )
+                );
+        }
 
 
         private void send(List<UserDeviceToken> devices,String title,String body,Map<String, String> data) {

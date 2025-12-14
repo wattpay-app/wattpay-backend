@@ -865,13 +865,29 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             tx.setMetadata(mapper.writeValueAsString(data));
             transactionRepository.save(tx);
 
-            // 🔔 PUSH: sender
-            firebaseNotificationService.sendPayoutSuccess(
-                    senderDevices,
-                    amount.toPlainString(),
-                    // tx.getRecipientName() // or bank name / account
-                    data.getReference()
-            );
+            String accountNumber = null;
+
+            if (data.getBank() != null) {
+                accountNumber = data.getBank().getAccountNumber();
+            }
+
+            // Fallback (optional but recommended)
+            if (accountNumber == null || accountNumber.isBlank()) {
+                accountNumber = "your bank account";
+            }
+
+            
+            try {
+                // 🔔 PUSH: sender
+                firebaseNotificationService.sendPayoutSuccess(
+                        senderDevices,
+                        amount.toPlainString(),
+                        // tx.getRecipientName() // or bank name / account
+                        accountNumber
+                );
+            } catch (Exception e) {
+                log.error("❌ Push failed (ignored)", e);
+            }
 
             log.info("🟢 Payout SUCCESS | ref={} | amount={}", reference, amount);
             return;

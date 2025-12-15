@@ -29,12 +29,6 @@ public class MonoClient {
                 .get()
                 .uri("/lookup/banks")
                 .retrieve()
-                .onStatus(
-                status -> status.is4xxClientError() || status.is5xxServerError(),
-                response -> response.bodyToMono(String.class)
-            .map(body -> new RuntimeException("Mono API error: " + body))
-)
-
                 .bodyToMono(MonoBanksResponse.class)
                 .block();
     }

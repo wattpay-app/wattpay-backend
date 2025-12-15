@@ -2,12 +2,15 @@ package com.wattpay.wattpay_backend.controller;
 
 import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
+import com.wattpay.wattpay_backend.dto.requests.VerifyAccountRequest;
 import com.wattpay.wattpay_backend.dto.responses.OutflowTransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
+import com.wattpay.wattpay_backend.dto.responses.VerifyAccountResponse;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.service.AccountVerificationService;
 import com.wattpay.wattpay_backend.service.TransactionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +33,7 @@ public class TransactionController {
 
         private final TransactionService transactionService;
         private final UserRepository userRepository;
+        private final AccountVerificationService verificationService;
 
         @PostMapping("/initiate")
         public ResponseEntity<TransactionResponse> initiatePayment(
@@ -354,4 +358,12 @@ public class TransactionController {
         }
 
 
+        @PostMapping("/verify-account")
+        public ResponseEntity<VerifyAccountResponse> verifyAccount(
+                @RequestBody VerifyAccountRequest request) {
+
+                return ResponseEntity.ok(
+                        verificationService.verifyAccount(request)
+                );
+        }
 }

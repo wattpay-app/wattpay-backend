@@ -1040,6 +1040,7 @@ public class TransactionService {
             tx.setProviderReference((String) fwResponse.get("id"));
             tx.setStatus(TransactionStatus.PENDING);
             tx.setUpdatedAt(LocalDateTime.now());
+            tx.setDescription("Transfer to " + request.getAccountNumber());
 
             transactionRepository.saveAndFlush(tx);
 

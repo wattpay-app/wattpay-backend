@@ -991,16 +991,15 @@ public class TransactionService {
             Map<String, Object> paymentInstruction = new HashMap<>();
             paymentInstruction.put("source_currency", request.getSourceCurrency());
             paymentInstruction.put("destination_currency", request.getDestinationCurrency());
+
             paymentInstruction.put("amount", Map.of(
                     "value", request.getAmount(),
                     "applies_to", "destination_currency"
             ));
 
             Map<String, Object> recipient = new HashMap<>();
-            recipient.put("type", "bank");
-            recipient.put("currency", request.getDestinationCurrency());
             recipient.put("bank", Map.of(
-                    "code", request.getBankCode(),
+                    "code", String.valueOf(request.getBankCode()), // MUST be string
                     "account_number", request.getAccountNumber()
             ));
 
@@ -1008,6 +1007,7 @@ public class TransactionService {
             payoutPayload.put("payment_instruction", paymentInstruction);
 
             log.debug("📦 Built Flutterwave Payout Payload = {}", payoutPayload);
+
 
 
             // ----------------------------------------------------------

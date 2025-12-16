@@ -40,22 +40,29 @@ public class FlutterwaveTokenService {
      * Returns a valid access token — refreshes automatically if needed.
      */
     public String getValidToken() {
+        // Check if current token is still valid
         if (accessToken != null && Instant.now().isBefore(expiresAt.minusSeconds(60))) {
+            log.debug("Reusing existing Flutterwave token, expires in {} seconds",
+                    Duration.between(Instant.now(), expiresAt).getSeconds());
             return accessToken;
         }
 
         synchronized (this) {
+            // Double-check inside synchronized block
             if (accessToken != null && Instant.now().isBefore(expiresAt.minusSeconds(60))) {
+                log.debug("Reusing existing Flutterwave token after synchronized check, expires in {} seconds",
+                        Duration.between(Instant.now(), expiresAt).getSeconds());
                 return accessToken;
             }
+
+            log.info("Refreshing Flutterwave Experience API access token from idp.flutterwave.com...");
             refreshTokenBlocking();
+            log.info("New Flutterwave token obtained successfully, expires at {}", expiresAt);
             return accessToken; // will be non-null after successful refresh
         }
     }
 
     private void refreshTokenBlocking() {
-        log.info("Refreshing Flutterwave Experience API access token from idp.flutterwave.com...");
-
         var form = new LinkedMultiValueMap<String, String>();
         form.add("grant_type", "client_credentials");
         form.add("client_id", clientId);
@@ -77,7 +84,8 @@ public class FlutterwaveTokenService {
                     .retryWhen(Retry.backoff(4, Duration.ofSeconds(2))
                             .maxBackoff(Duration.ofSeconds(10))
                             .jitter(0.3)
-                            .doAfterRetry(rs -> log.warn("Retry {}/4 after failure: {}", rs.totalRetries(), rs.failure().getMessage()))
+                            .doAfterRetry(rs -> log.warn("Retry {}/4 after failure: {}", 
+                                    rs.totalRetries(), rs.failure().getMessage()))
                     )
                     .block(Duration.ofSeconds(20));
 
@@ -90,7 +98,7 @@ public class FlutterwaveTokenService {
             int expiresIn = json.path("expires_in").asInt(3600);
 
             if (newToken == null || newToken.isBlank()) {
-                throw new RuntimeException("Missing or empty access_token in Flutterwave response: " + response);
+                throw new RuntimeException("Missing access_token in Flutterwave response: " + response);
             }
 
             this.accessToken = newToken;
@@ -102,12 +110,12 @@ public class FlutterwaveTokenService {
             log.error("Failed to refresh Flutterwave access token", e);
 
             if (accessToken != null) {
-                log.warn("Continuing with stale token due to refresh failure");
+                log.warn("Continuing with stale token valid until {}", expiresAt);
                 return; // don’t crash the app
             }
 
-            // First-time failure — fail fast
             throw new IllegalStateException("Cannot obtain Flutterwave access token on startup — check client-id/secret", e);
         }
     }
+
 }

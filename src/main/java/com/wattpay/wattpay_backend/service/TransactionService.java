@@ -985,7 +985,7 @@ public class TransactionService {
             Map<String, Object> payoutPayload = new HashMap<>();
             payoutPayload.put("action", "instant");
             payoutPayload.put("type", "bank");
-            payoutPayload.put("narration", request.getNarration());
+            payoutPayload.put("narration", "Bank Transfer");
             payoutPayload.put("reference", reference);
 
             Map<String, Object> paymentInstruction = new HashMap<>();

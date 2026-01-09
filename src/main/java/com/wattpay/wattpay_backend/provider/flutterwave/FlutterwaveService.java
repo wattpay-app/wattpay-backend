@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -275,6 +276,53 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         return res.getJSONObject("data").getString("id");
     }
+
+
+    /**
+     * List Flutterwave customers with pagination
+     *
+     * @param page page number (1-based)
+     * @param size number of customers per page
+     * @return list of customers as Map<String,Object>
+     * @throws IOException on network/JSON errors
+     */
+    public List<Map<String, Object>> listCustomers(int page, int size) throws IOException {
+        // Build URL with query params
+        String url = String.format("/customers?page=%d&size=%d", page, size);
+
+        // Call Flutterwave API
+        JSONObject res = client.get(url, FlutterwaveEnvironment.EXPERIENCE);
+
+        if (!"success".equalsIgnoreCase(res.optString("status"))) {
+            throw new RuntimeException("Flutterwave list customers error: " + res.toString());
+        }
+
+        JSONArray dataArray = res.optJSONArray("data");
+        if (dataArray == null) {
+            return Collections.emptyList();
+        }
+
+        List<Map<String, Object>> customers = new ArrayList<>();
+        for (int i = 0; i < dataArray.length(); i++) {
+            JSONObject custJson = dataArray.getJSONObject(i);
+
+            // Convert JSONObject to Map
+            Map<String, Object> customerMap = new HashMap<>();
+            customerMap.put("id", custJson.optString("id"));
+            customerMap.put("email", custJson.optString("email"));
+            customerMap.put("phone", custJson.optJSONObject("phone"));
+            customerMap.put("name", custJson.optJSONObject("name"));
+            customerMap.put("address", custJson.optJSONObject("address"));
+            customerMap.put("meta", custJson.optJSONObject("meta"));
+            customerMap.put("created_datetime", custJson.optString("created_datetime"));
+
+            customers.add(customerMap);
+        }
+
+        log.info("Fetched {} Flutterwave customers (page={}, size={})", customers.size(), page, size);
+        return customers;
+    }
+
 
     public List<Map<String, Object>> fetchUssdBanks() {
         try {
@@ -791,6 +839,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         }
     }
 
+    
     public Map<String, Object> getBanks(String country) {
         try {
             // Build query string
@@ -808,7 +857,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                     FlutterwaveEnvironment.EXPERIENCE
             );
 
-            log.info("📥 Flutterwave banks response: {}", response);
+            // log.info("📥 Flutterwave banks response: {}", response);
 
             // Validate status
             if (!"success".equalsIgnoreCase(response.optString("status"))) {

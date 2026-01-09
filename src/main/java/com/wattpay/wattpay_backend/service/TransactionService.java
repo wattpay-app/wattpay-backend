@@ -25,7 +25,6 @@ import com.wattpay.wattpay_backend.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
@@ -36,18 +35,17 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 
@@ -606,28 +604,82 @@ public class TransactionService {
     }
 
     
+    // @Transactional
+    // public String createFwCustomer(User user) {
+    //     try {
+    //         // Call FlutterwaveService to create customer
+    //         String fwCustomerId = flutterwaveService.createCustomer(
+    //             user.getFullName(),
+    //             user.getEmail(),
+    //             user.getPhone()
+    //         );
+
+    //         // Save FW Customer ID to DB
+    //         user.setFwCustomerId(fwCustomerId);
+    //         userRepository.saveAndFlush(user);
+
+    //         log.info("✅ FW Customer Created | user={} | fwCustomerId={}", user.getEmail(), fwCustomerId);
+    //         return fwCustomerId;
+
+    //     } catch (Exception e) {
+    //         log.error("❌ Failed to create FW customer", e);
+    //         throw new RuntimeException("Failed to create FW customer: " + e.getMessage());
+    //     }
+    // }
+
     @Transactional
     public String createFwCustomer(User user) {
         try {
-            // Call FlutterwaveService to create customer
-            String fwCustomerId = flutterwaveService.createCustomer(
-                user.getFullName(),
-                user.getEmail(),
-                user.getPhone()
-            );
+            // ✅ Already has FW Customer ID
+            if (user.getFwCustomerId() != null && !user.getFwCustomerId().isBlank()) {
+                log.info("FW Customer already exists | user={} | fwCustomerId={}", user.getEmail(), user.getFwCustomerId());
+                return user.getFwCustomerId();
+            }
 
-            // Save FW Customer ID to DB
-            user.setFwCustomerId(fwCustomerId);
-            userRepository.saveAndFlush(user);
+            // 1️⃣ Try to create FW customer
+            String fwCustomerId;
+            try {
+                fwCustomerId = flutterwaveService.createCustomer(
+                    user.getFullName(),
+                    user.getEmail(),
+                    user.getPhone()
+                );
 
-            log.info("✅ FW Customer Created | user={} | fwCustomerId={}", user.getEmail(), fwCustomerId);
-            return fwCustomerId;
+                // Save FW Customer ID
+                user.setFwCustomerId(fwCustomerId);
+                userRepository.saveAndFlush(user);
+
+                log.info("✅ FW Customer Created | user={} | fwCustomerId={}", user.getEmail(), fwCustomerId);
+                return fwCustomerId;
+
+            } catch (WebClientResponseException.Conflict e) {
+                // 409 Conflict — customer already exists
+                log.warn("⚠️ FW Customer conflict | user={} | message={}", user.getEmail(), e.getMessage());
+
+                // 2️⃣ List FW customers and find by email
+                List<Map<String, Object>> customers = flutterwaveService.listCustomers(1, 50); // adjust page/size as needed
+                Optional<Map<String, Object>> existingCustomer = customers.stream()
+                        .filter(c -> user.getEmail().equalsIgnoreCase((String) c.get("email")))
+                        .findFirst();
+
+                if (existingCustomer.isPresent()) {
+                    fwCustomerId = (String) existingCustomer.get().get("id");
+                    user.setFwCustomerId(fwCustomerId);
+                    userRepository.saveAndFlush(user);
+
+                    log.info("✅ FW Customer found from list | user={} | fwCustomerId={}", user.getEmail(), fwCustomerId);
+                    return fwCustomerId;
+                } else {
+                    throw new RuntimeException("FW Customer conflict and could not find existing customer via list endpoint");
+                }
+            }
 
         } catch (Exception e) {
             log.error("❌ Failed to create FW customer", e);
             throw new RuntimeException("Failed to create FW customer: " + e.getMessage());
         }
     }
+
 
 
     public List<Map<String, Object>> fetchUssdBanks() {
@@ -852,23 +904,26 @@ public class TransactionService {
                         user.getPhone()
                 );
                 user.setFwCustomerId(fwCustomerId);
+                userRepository.saveAndFlush(user);
             }
 
             // 2️⃣ Create Virtual Account
-            String reference = "WP-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
-            String narration = user.getFullName();
+            String reference = "WP-" + UUID.randomUUID()
+                    .toString()
+                    .substring(0, 12)
+                    .toUpperCase();
 
             JSONObject vaData = flutterwaveService.createVirtualAccount(
                     fwCustomerId,
                     reference,
-                    narration,
+                    user.getFullName(),
                     "NGN",
                     0,
                     "static",
-                    user.getBvn() // pass BVN
+                    user.getBvn()
             );
 
-            // 3️⃣ Save Wallet
+            // 3️⃣ Build Wallet
             Wallet wallet = new Wallet();
             wallet.setUserId(user.getId());
             wallet.setFwCustomerId(fwCustomerId);
@@ -880,32 +935,42 @@ public class TransactionService {
             wallet.setAmount(vaData.getDouble("amount"));
             wallet.setStatus(vaData.getString("status"));
             wallet.setNote(vaData.getString("note"));
-            wallet.setAccountExpiration(OffsetDateTime.parse(
-                    vaData.getString("account_expiration_datetime")
-            ).toLocalDateTime());
-            wallet.setCreatedAt(OffsetDateTime.parse(
-                    vaData.getString("created_datetime")
-            ).toLocalDateTime());
-            // wallet.setMeta(vaData.getJSONObject("meta").toString());
+            wallet.setAccountExpiration(
+                    OffsetDateTime.parse(
+                            vaData.getString("account_expiration_datetime")
+                    ).toLocalDateTime()
+            );
+            wallet.setCreatedAt(
+                    OffsetDateTime.parse(
+                            vaData.getString("created_datetime")
+                    ).toLocalDateTime()
+            );
 
-            walletRepository.save(wallet);
+            // ✅ 4️⃣ SAVE WALLET
+            wallet = walletRepository.saveAndFlush(wallet);
 
-            // 4️⃣ Mark user as having a virtual account
+            // 5️⃣ Mark user as having a virtual account
             user.setHasVirtualAccount(true);
-            userRepository.save(user);
+            userRepository.saveAndFlush(user);
 
-            log.info("✅ Virtual Account Created | user={} | virtualAccountId={}",
+            log.info(
+                    "✅ Virtual Account Created | user={} | walletId={} | accountNumber={}",
                     user.getEmail(),
-                    vaData.getString("id")
+                    wallet.getId(),
+                    wallet.getAccountNumber()
             );
 
             return wallet;
 
         } catch (Exception e) {
-            log.error("❌ Failed to create virtual account", e);
-            throw new RuntimeException("Failed to create virtual account: " + e.getMessage());
+            log.error("❌ Failed to create virtual account | user={}", user.getEmail(), e);
+            throw new RuntimeException(
+                    "Failed to create virtual account: " + e.getMessage(),
+                    e
+            );
         }
     }
+
 
 
     @Transactional

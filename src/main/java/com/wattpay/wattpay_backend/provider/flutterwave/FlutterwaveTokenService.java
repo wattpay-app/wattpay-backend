@@ -105,6 +105,7 @@ public class FlutterwaveTokenService {
             this.expiresAt = Instant.now().plusSeconds(expiresIn);
 
             log.info("Flutterwave token refreshed successfully. Valid for {} seconds", expiresIn);
+            log.info("Flutterwave token refreshed successfully. Token: ", newToken);
 
         } catch (Exception e) {
             log.error("Failed to refresh Flutterwave access token", e);

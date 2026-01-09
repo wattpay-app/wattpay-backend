@@ -12,4 +12,5 @@ public class AuthResponse {
     private long expiresIn;
     private String tokenType;
     private String refreshToken;
+    private String sessionId;
 }

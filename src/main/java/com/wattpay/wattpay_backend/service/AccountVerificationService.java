@@ -3,47 +3,128 @@ package com.wattpay.wattpay_backend.service;
 import org.springframework.stereotype.Service;
 
 import com.wattpay.wattpay_backend.config.MonoClient;
+import com.wattpay.wattpay_backend.dto.requests.BvnMethodVerifyRequest;
+import com.wattpay.wattpay_backend.dto.requests.BvnOtpRequest;
 import com.wattpay.wattpay_backend.dto.requests.VerifyAccountRequest;
+import com.wattpay.wattpay_backend.dto.responses.BvnDetailsResponse;
+import com.wattpay.wattpay_backend.dto.responses.BvnInitiateResponse;
 import com.wattpay.wattpay_backend.dto.responses.MonoAccountLookupResponse;
 import com.wattpay.wattpay_backend.dto.responses.MonoBanksResponse;
 import com.wattpay.wattpay_backend.dto.responses.VerifyAccountResponse;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AccountVerificationService {
 
-    private final MonoClient monoClient;
+        private final MonoClient monoClient;
 
-    public VerifyAccountResponse verifyAccount(VerifyAccountRequest request) {
+        public VerifyAccountResponse verifyAccount(VerifyAccountRequest request) {
 
-        // 1. Fetch banks
-        MonoBanksResponse banksResponse = monoClient.fetchBanks();
+                log.debug("🔍 Starting account verification | bankName='{}', accountNumber='{}'",
+                        request.getBankName(),
+                        maskAccountNumber(request.getAccountNumber())
+                );
 
-        MonoBanksResponse.Bank matchedBank = banksResponse.getData().getBanks()
-                .stream()
-                .filter(bank ->
-                        bank.getName().equalsIgnoreCase(request.getBankName().trim()))
-                .findFirst()
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Bank not supported"));
+                // 1. Fetch banks
+                log.debug("📡 Fetching supported banks from Mono");
+                MonoBanksResponse banksResponse = monoClient.fetchBanks();
 
-        // 2. Lookup account using nip_code
-        MonoAccountLookupResponse accountResponse =
-                monoClient.lookupAccount(matchedBank.getNipCode(), request.getAccountNumber());
+                log.debug("🏦 Retrieved {} banks from Mono",
+                        banksResponse.getData().getBanks().size()
+                );
 
-        if (!"successful".equalsIgnoreCase(accountResponse.getStatus())) {
-            throw new IllegalStateException("Account lookup failed");
+                MonoBanksResponse.Bank matchedBank = banksResponse.getData().getBanks()
+                        .stream()
+                        .filter(bank ->
+                                bank.getName().equalsIgnoreCase(request.getBankName().trim()))
+                        .findFirst()
+                        .orElseThrow(() -> {
+                                log.warn("❌ Bank not supported: '{}'", request.getBankName());
+                                return new IllegalArgumentException("Bank not supported");
+                        });
+
+                log.debug("✅ Matched bank | name='{}', nipCode='{}'",
+                        matchedBank.getName(),
+                        matchedBank.getNipCode()
+                );
+
+                // 2. Lookup account using nip_code
+                log.debug("🔎 Looking up account via Mono | nipCode='{}', accountNumber='{}'",
+                        matchedBank.getNipCode(),
+                        maskAccountNumber(request.getAccountNumber())
+                );
+
+                MonoAccountLookupResponse accountResponse =
+                        monoClient.lookupAccount(
+                                matchedBank.getNipCode(),
+                                request.getAccountNumber()
+                        );
+
+                log.debug("📥 Mono account lookup response | status='{}'",
+                        accountResponse.getStatus()
+                );
+
+                if (!"successful".equalsIgnoreCase(accountResponse.getStatus())) {
+                        log.error("❌ Account lookup failed | response={}", accountResponse);
+                        throw new IllegalStateException("Account lookup failed");
+                }
+
+                log.debug("✅ Account verified successfully | name='{}', bank='{}'",
+                        accountResponse.getData().getName(),
+                        accountResponse.getData().getBank().getName()
+                );
+
+                // 3. Map response
+                VerifyAccountResponse response = new VerifyAccountResponse(
+                        accountResponse.getData().getName(),
+                        accountResponse.getData().getAccountNumber(),
+                        accountResponse.getData().getBank().getName(),
+                        accountResponse.getData().getBank().getCode()
+                );
+
+                log.debug("📤 VerifyAccountResponse built successfully");
+
+                return response;
         }
 
-        // 3. Map response
-        return new VerifyAccountResponse(
-                accountResponse.getData().getName(),
-                accountResponse.getData().getAccountNumber(),
-                accountResponse.getData().getBank().getName(),
-                accountResponse.getData().getBank().getCode()
-        );
-    }
+
+        private String maskAccountNumber(String accountNumber) {
+                if (accountNumber == null || accountNumber.length() < 4) {
+                        return "****";
+                }
+                return "****" + accountNumber.substring(accountNumber.length() - 4);
+        }
+
+
+
+        /** STEP 1 */
+        public BvnInitiateResponse initiate(String bvn) {
+                log.info("🔐 Initiating BVN verification");
+                return monoClient.initiateBvn(bvn);
+        }
+
+        /** STEP 2 */
+        public void sendOtp(BvnMethodVerifyRequest request) {
+                log.info("📨 Sending BVN OTP via {}", request.getMethod());
+                monoClient.sendBvnOtp(
+                        request.getSessionId(),
+                        request.getMethod(),
+                        request.getPhoneNumber()
+                );
+        }
+
+        /** STEP 3 */
+        public BvnDetailsResponse verifyOtp(BvnOtpRequest request) {
+                log.info("✅ Verifying BVN OTP");
+                return monoClient.verifyBvnOtp(
+                        request.getSessionId(),
+                        request.getOtp()
+                );
+        }
+        
 }
 

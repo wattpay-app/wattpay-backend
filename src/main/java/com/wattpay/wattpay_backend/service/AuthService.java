@@ -1,91 +1,191 @@
 package com.wattpay.wattpay_backend.service;
 
 
+import com.wattpay.wattpay_backend.config.MonoClient;
 import com.wattpay.wattpay_backend.dto.*;
+import com.wattpay.wattpay_backend.dto.requests.VerifyBvnAndRegisterRequest;
+import com.wattpay.wattpay_backend.dto.responses.BvnDetailsResponse;
+import com.wattpay.wattpay_backend.helpers.ImageUtil;
 import com.wattpay.wattpay_backend.model.*;
 import com.wattpay.wattpay_backend.repository.*;
 import com.wattpay.wattpay_backend.security.JwtUtil;
+
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.Set;
 
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
+
+
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
 
-    private final AuthenticationManager authManager;
-    private final UserRepository userRepo;
-    private final RoleRepository roleRepo;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtUtil jwtUtil;
-    private final RefreshTokenService refreshTokenService;
-    private final RefreshTokenRepository refreshTokenRepo;
+        private final AuthenticationManager authManager;
+        private final UserRepository userRepo;
+        private final RoleRepository roleRepo;
+        private final PasswordEncoder passwordEncoder;
+        private final JwtUtil jwtUtil;
+        private final RefreshTokenService refreshTokenService;
+        private final RefreshTokenRepository refreshTokenRepo;
+        private final SessionService sessionService;
+        private final TransactionService transactionService;
+
+        private final MonoClient monoClient;
+
+        @Value("${file.upload-dir}")
+        private String uploadDir;
     
 
-    public AuthResponse login(AuthRequest req) {
-        authManager.authenticate(
-                new UsernamePasswordAuthenticationToken(req.getEmail(), req.getPassword()));
+        public AuthResponse login(AuthRequest req, HttpServletRequest request) {
 
-        var user = userRepo.findByEmail(req.getEmail())
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                authManager.authenticate(
+                        new UsernamePasswordAuthenticationToken(req.getEmail(), req.getPassword())
+                );
 
-        String accessToken = jwtUtil.generateToken(req.getEmail());
-        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user.getId());
+                User user = userRepo.findByEmail(req.getEmail())
+                        .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        return new AuthResponse(
-                accessToken,
-                jwtUtil.getExpiryMillis(),
-                "Bearer",
-                refreshToken.getToken()
-        );
-    }
+                String accessToken = jwtUtil.generateToken(req.getEmail());
+                RefreshToken refreshToken = refreshTokenService.createRefreshToken(user.getId());
 
-    public AuthResponse register(RegisterRequest req) {
+                UserSession session = sessionService.createSession(user, accessToken, request);
+
+                return new AuthResponse(
+                        accessToken,
+                        jwtUtil.getExpiryMillis(),
+                        "Bearer",
+                        refreshToken.getToken(),
+                        session.getSessionId() // 👈 critical
+                );
+        }
+
+
+        @Transactional
+        public ResponseEntity<?> register(RegisterRequest req) {
+
+                if (userRepo.existsByEmail(req.getEmail())) {
+                        throw new IllegalArgumentException("Account already linked to this email");
+                }
+
+                Role userRole = roleRepo.findByName("ROLE_USER")
+                        .orElseGet(() -> roleRepo.save(new Role(null, "ROLE_USER")));
+
+                // 1️⃣ Create User
+                User user = User.builder()
+                        .email(req.getEmail())
+                        .password(passwordEncoder.encode(req.getPassword()))
+                        .fullName(req.getFullName())
+                        .bvn(req.getBvn())
+                        .phone(req.getPhone())
+                        .roles(new HashSet<>(Set.of(userRole))) // ✅ mutable set
+                        .enabled(true)
+                        .isVerified(true)
+                        .hasVirtualAccount(false)
+                        .walletBalance(BigDecimal.ZERO)
+                        .build();
+
+                user = userRepo.save(user);
+                log.info("✅ User created | email={}", user.getEmail());
+
+                // 2️⃣ Create Flutterwave Customer
+                transactionService.createFwCustomer(user);
+
+                // 3️⃣ Create Virtual Account
+                transactionService.createVirtualAccountForUser(user);
+
+                log.info("🎉 Registration complete | user={}", user.getEmail());
+
+                return ResponseEntity.ok().build();
+        }
+
+
+        @Transactional
+        public ResponseEntity<?> verifyBvnAndRegister(VerifyBvnAndRegisterRequest req) {
+
+        BvnDetailsResponse bvnResponse =
+                monoClient.verifyBvnOtp(req.getSessionId(), req.getOtp());
+
+        if (bvnResponse == null || bvnResponse.getData() == null) {
+                throw new IllegalArgumentException("BVN verification failed");
+        }
+
+        var bvn = bvnResponse.getData();
+
         if (userRepo.existsByEmail(req.getEmail())) {
-            throw new IllegalArgumentException("Email already exists");
+                throw new IllegalArgumentException("Account already linked to this email");
         }
 
         Role userRole = roleRepo.findByName("ROLE_USER")
                 .orElseGet(() -> roleRepo.save(new Role(null, "ROLE_USER")));
 
+        // ✅ Save BVN photo
+        String profileImagePath = null;
+        if (bvn.getPhotoId() != null && !bvn.getPhotoId().isBlank()) {
+                String fileName = "bvn_" + bvn.getBvn() + "_" + System.currentTimeMillis() + ".jpg";
+
+                profileImagePath = ImageUtil.saveBase64Image(
+                        bvn.getPhotoId(),
+                        uploadDir,
+                        fileName
+                );
+        }
+
+        // ✅ Create user
         User user = User.builder()
                 .email(req.getEmail())
                 .password(passwordEncoder.encode(req.getPassword()))
-                .fullName(req.getFullName())
+                .fullName(bvn.getFirst_name() + " " + bvn.getLast_name())
                 .phone(req.getPhone())
-                .roles(Set.of(userRole))
+                .bvn(bvn.getBvn())
+                .profileImageUrl(profileImagePath) // ✅ PATH, NOT BASE64
+                .roles(new HashSet<>(Set.of(userRole)))
                 .enabled(true)
+                .isVerified(true)
+                .hasVirtualAccount(false)
+                .walletBalance(BigDecimal.ZERO)
                 .build();
 
+        user = userRepo.save(user);
+
+        // External services
+        transactionService.createFwCustomer(user);
+        transactionService.createVirtualAccountForUser(user);
+
+        user.setHasVirtualAccount(true);
         userRepo.save(user);
 
-        String accessToken = jwtUtil.generateToken(user.getEmail());
-        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user.getId());
+        return ResponseEntity.ok().build();
+        }
 
-        return new AuthResponse(
-                accessToken,
-                jwtUtil.getExpiryMillis(),
-                "Bearer",
-                refreshToken.getToken()
-        );
-    }
 
-    public AuthResponse refreshAccessToken(String refreshTokenStr) {
-        RefreshToken refreshToken = refreshTokenRepo.findByToken(refreshTokenStr)
-                .map(refreshTokenService::verifyExpiration)
-                .orElseThrow(() -> new RuntimeException("Invalid refresh token"));
+        public AuthResponse refreshAccessToken(String refreshTokenStr, HttpServletRequest request) {
+                RefreshToken refreshToken = refreshTokenRepo.findByToken(refreshTokenStr)
+                        .map(refreshTokenService::verifyExpiration)
+                        .orElseThrow(() -> new RuntimeException("Invalid refresh token"));
 
-        var user = refreshToken.getUser();
-        String newAccessToken = jwtUtil.generateToken(user.getEmail());
+                var user = refreshToken.getUser();
+                String newAccessToken = jwtUtil.generateToken(user.getEmail());
+                UserSession session = sessionService.createSession(user, refreshTokenStr, request);
 
-        return new AuthResponse(
-                newAccessToken,
-                jwtUtil.getExpiryMillis(),
-                "Bearer",
-                refreshToken.getToken()
-        );
-    }
+                return new AuthResponse(
+                        newAccessToken,
+                        jwtUtil.getExpiryMillis(),
+                        "Bearer",
+                        refreshToken.getToken(),
+                        session.getSessionId()
+                );
+        }
+
 }

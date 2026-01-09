@@ -4,6 +4,10 @@ import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,4 +22,71 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     Optional<Transaction> findByProviderReferenceAndUser(String providerReference, User user);
 
     List<Transaction> findByUserAndStatusNotOrderByCreatedAtDesc(User user, TransactionStatus status);
+
+    long countBy();
+
+    long countByStatus(TransactionStatus status);
+
+    @Query("""
+        SELECT DATE(t.createdAt), COUNT(t)
+        FROM Transaction t
+        WHERE t.createdAt >= :from
+        GROUP BY DATE(t.createdAt)
+        ORDER BY DATE(t.createdAt)
+    """)
+    List<Object[]> countTransactionsByDay(@Param("from") LocalDateTime from);
+
+    @Query("""
+        SELECT MONTH(t.createdAt), COUNT(t)
+        FROM Transaction t
+        WHERE YEAR(t.createdAt) = :year
+        GROUP BY MONTH(t.createdAt)
+        ORDER BY MONTH(t.createdAt)
+    """)
+    List<Object[]> countTransactionsByMonth(@Param("year") int year);
+
+    @Query("""
+        SELECT DATE(t.createdAt), t.paymentType, COUNT(t)
+        FROM Transaction t
+        WHERE t.createdAt >= :from
+        GROUP BY DATE(t.createdAt), t.paymentType
+    """)
+    List<Object[]> countByDayAndPaymentType(
+            @Param("from") LocalDateTime from
+    );
+
+    @Query("""
+        SELECT
+            EXTRACT(MONTH FROM t.createdAt),
+            t.type,
+            COUNT(t)
+        FROM Transaction t
+        WHERE t.createdAt BETWEEN :from AND :to
+        GROUP BY EXTRACT(MONTH FROM t.createdAt), t.type
+        ORDER BY EXTRACT(MONTH FROM t.createdAt)
+    """)
+    List<Object[]> countQuarterlyInflowOutflow(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+
+    @Query("""
+        select
+        extract(month from t.createdAt) as month,
+        t.type,
+        count(t.id),
+        sum(t.amount)
+        from Transaction t
+        where t.createdAt between :from and :to
+        group by extract(month from t.createdAt), t.type
+        order by extract(month from t.createdAt)
+    """)
+    List<Object[]> aggregateQuarterlyFlow(
+        @Param("from") LocalDateTime from,
+        @Param("to") LocalDateTime to
+    );
+
+
+
 }

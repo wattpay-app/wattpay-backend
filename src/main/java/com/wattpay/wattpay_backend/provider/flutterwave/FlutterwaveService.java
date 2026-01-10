@@ -796,47 +796,47 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         log.info("🟢 Transaction SUCCESS: {}", tx.getReference());
 
         // ----------- AUTO SWEEP TO COLLECTION ACCOUNT ---------------
-        try {
-            // Adjust amount after fees
-            BigDecimal feeRate = new BigDecimal("0.0215");
-            BigDecimal amountAfterFee = verifiedAmount.multiply(BigDecimal.ONE.subtract(feeRate));
+        // try {
+        //     // Adjust amount after fees
+        //     BigDecimal feeRate = new BigDecimal("0.0215");
+        //     BigDecimal amountAfterFee = verifiedAmount.multiply(BigDecimal.ONE.subtract(feeRate));
 
-            // Persist sweep record
-            SweepBalance sweepRecord = sweepBalanceService.createSweep(
-                    verifiedAmount,
-                    amountAfterFee,
-                    "NGN",
-                    reference
-            );
+        //     // Persist sweep record
+        //     SweepBalance sweepRecord = sweepBalanceService.createSweep(
+        //             verifiedAmount,
+        //             amountAfterFee,
+        //             "NGN",
+        //             reference
+        //     );
 
             
-            Map<String, Object> payoutRequest = new HashMap<>();
-            payoutRequest.put("amount", amountAfterFee);
-            payoutRequest.put("description", "Wallet sweep to collection account");
-            payoutRequest.put("narration", "Auto wallet sweep");
-            payoutRequest.put("payoutMethod", "WALLET");
+        //     Map<String, Object> payoutRequest = new HashMap<>();
+        //     payoutRequest.put("amount", amountAfterFee);
+        //     payoutRequest.put("description", "Wallet sweep to collection account");
+        //     payoutRequest.put("narration", "Auto wallet sweep");
+        //     payoutRequest.put("payoutMethod", "WALLET");
 
-            payoutRequest.put("sourceCurrency", "NGN");
-            payoutRequest.put("destinationCurrency", collectionCurrency);
-            payoutRequest.put("bankCode", collectionBankCode);
-            payoutRequest.put("accountNumber", collectionAccountNumber);
+        //     payoutRequest.put("sourceCurrency", "NGN");
+        //     payoutRequest.put("destinationCurrency", collectionCurrency);
+        //     payoutRequest.put("bankCode", collectionBankCode);
+        //     payoutRequest.put("accountNumber", collectionAccountNumber);
 
-            payoutRequest.put("metadata", Map.of(
-                "source", "AUTO_SWEEP",
-                "fundingReference", reference
-            ));
+        //     payoutRequest.put("metadata", Map.of(
+        //         "source", "AUTO_SWEEP",
+        //         "fundingReference", reference
+        //     ));
 
-            log.info("🔁 Initiating auto payout to payout account | originalAmount={} | afterFee={}", verifiedAmount, amountAfterFee);
+        //     log.info("🔁 Initiating auto payout to payout account | originalAmount={} | afterFee={}", verifiedAmount, amountAfterFee);
 
-            String sweepTraceId = FlutterwaveUtils.randomAlphanumeric(32);
-            String sweepIdempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+        //     String sweepTraceId = FlutterwaveUtils.randomAlphanumeric(32);
+        //     String sweepIdempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
 
-            initiatePayout(payoutRequest, sweepTraceId, sweepIdempotencyKey);
+        //     initiatePayout(payoutRequest, sweepTraceId, sweepIdempotencyKey);
 
-        } catch (Exception ex) {
-            log.error("❌ Auto payout to collection account failed", ex);
-            // IMPORTANT: Do NOT rollback wallet funding
-        }
+        // } catch (Exception ex) {
+        //     log.error("❌ Auto payout to collection account failed", ex);
+        //     // IMPORTANT: Do NOT rollback wallet funding
+        // }
 
 
 

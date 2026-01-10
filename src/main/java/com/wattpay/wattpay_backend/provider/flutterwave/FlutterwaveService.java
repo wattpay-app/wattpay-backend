@@ -13,6 +13,7 @@ import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.FlutterwaveWebhook;
 import com.wattpay.wattpay_backend.model.ProcessedWebhook;
+import com.wattpay.wattpay_backend.model.SweepBalance;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.model.UserDeviceToken;
@@ -31,6 +32,7 @@ import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.service.FirebaseNotificationService;
+import com.wattpay.wattpay_backend.service.SweepBalanceService;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -58,6 +60,8 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
     private final FirebaseNotificationService firebaseNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
+    private final SweepBalanceService sweepBalanceService;
+    
 
     @Value("${collection.bank-code}")
     private String collectionBankCode;
@@ -76,7 +80,8 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             UserRepository userRepository,
             TransactionRepository transactionRepository,
             FirebaseNotificationService firebaseNotificationService,
-            UserDeviceTokenRepository userDeviceTokenRepository
+            UserDeviceTokenRepository userDeviceTokenRepository,
+            SweepBalanceService sweepBalanceService
     ) {
         this.client = client;
         this.config = config;
@@ -85,6 +90,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         this.transactionRepository = transactionRepository;
         this.firebaseNotificationService = firebaseNotificationService;
         this.userDeviceTokenRepository = userDeviceTokenRepository;
+        this.sweepBalanceService = sweepBalanceService;
     }
 
     @Override
@@ -791,9 +797,21 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         // ----------- AUTO SWEEP TO COLLECTION ACCOUNT ---------------
         try {
-            Map<String, Object> payoutRequest = new HashMap<>();
+            // Adjust amount after fees
+            BigDecimal feeRate = new BigDecimal("0.0215");
+            BigDecimal amountAfterFee = verifiedAmount.multiply(BigDecimal.ONE.subtract(feeRate));
 
-            payoutRequest.put("amount", verifiedAmount);
+            // Persist sweep record
+            SweepBalance sweepRecord = sweepBalanceService.createSweep(
+                    verifiedAmount,
+                    amountAfterFee,
+                    "NGN",
+                    reference
+            );
+
+            
+            Map<String, Object> payoutRequest = new HashMap<>();
+            payoutRequest.put("amount", amountAfterFee);
             payoutRequest.put("description", "Wallet sweep to collection account");
             payoutRequest.put("narration", "Auto wallet sweep");
             payoutRequest.put("payoutMethod", "WALLET");
@@ -804,11 +822,11 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             payoutRequest.put("accountNumber", collectionAccountNumber);
 
             payoutRequest.put("metadata", Map.of(
-                    "source", "AUTO_SWEEP",
-                    "fundingReference", reference
+                "source", "AUTO_SWEEP",
+                "fundingReference", reference
             ));
 
-            log.info("🔁 Initiating auto payout to collection account | amount={}", verifiedAmount);
+            log.info("🔁 Initiating auto payout to payout account | originalAmount={} | afterFee={}", verifiedAmount, amountAfterFee);
 
             String sweepTraceId = FlutterwaveUtils.randomAlphanumeric(32);
             String sweepIdempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
@@ -819,6 +837,8 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             log.error("❌ Auto payout to collection account failed", ex);
             // IMPORTANT: Do NOT rollback wallet funding
         }
+
+
 
     }
 

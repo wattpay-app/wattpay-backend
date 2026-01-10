@@ -83,3 +83,8 @@ firebase:
 
 mono:
   secret-key: ${MONO_SECRET_KEY} 
+
+collection:
+  bank-code: ${collection_bank_code} 
+  account-number: ${collection_account_number} 
+  currency: ${currency} 

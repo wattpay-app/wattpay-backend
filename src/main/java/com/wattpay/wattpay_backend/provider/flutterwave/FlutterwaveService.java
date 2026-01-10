@@ -2,6 +2,7 @@ package com.wattpay.wattpay_backend.provider.flutterwave;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +58,16 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
     private final FirebaseNotificationService firebaseNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
+
+    @Value("${collection.bank-code}")
+    private String collectionBankCode;
+
+    @Value("${collection.account-number}")
+    private String collectionAccountNumber;
+
+    @Value("${collection.currency}")
+    private String collectionCurrency;
+
 
     public FlutterwaveService(
             FlutterwaveClient client,
@@ -777,6 +788,38 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         transactionRepository.save(tx);
 
         log.info("🟢 Transaction SUCCESS: {}", tx.getReference());
+
+        // ----------- AUTO SWEEP TO COLLECTION ACCOUNT ---------------
+        try {
+            Map<String, Object> payoutRequest = new HashMap<>();
+
+            payoutRequest.put("amount", verifiedAmount);
+            payoutRequest.put("description", "Wallet sweep to collection account");
+            payoutRequest.put("narration", "Auto wallet sweep");
+            payoutRequest.put("payoutMethod", "WALLET");
+
+            payoutRequest.put("sourceCurrency", "NGN");
+            payoutRequest.put("destinationCurrency", collectionCurrency);
+            payoutRequest.put("bankCode", collectionBankCode);
+            payoutRequest.put("accountNumber", collectionAccountNumber);
+
+            payoutRequest.put("metadata", Map.of(
+                    "source", "AUTO_SWEEP",
+                    "fundingReference", reference
+            ));
+
+            log.info("🔁 Initiating auto payout to collection account | amount={}", verifiedAmount);
+
+            String sweepTraceId = FlutterwaveUtils.randomAlphanumeric(32);
+            String sweepIdempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
+
+            initiatePayout(payoutRequest, sweepTraceId, sweepIdempotencyKey);
+
+        } catch (Exception ex) {
+            log.error("❌ Auto payout to collection account failed", ex);
+            // IMPORTANT: Do NOT rollback wallet funding
+        }
+
     }
 
     // ------------------------------
@@ -857,7 +900,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                     FlutterwaveEnvironment.EXPERIENCE
             );
 
-            // log.info("📥 Flutterwave banks response: {}", response);
+            log.info("📥 Flutterwave banks response: {}", response);
 
             // Validate status
             if (!"success".equalsIgnoreCase(response.optString("status"))) {

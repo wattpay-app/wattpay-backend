@@ -28,6 +28,13 @@ public class Transaction {
     @Column(nullable = false)
     private BigDecimal amount;
 
+    @Column(
+        name = "service_fee",
+        nullable = false,
+        columnDefinition = "DECIMAL(19,2) DEFAULT 0"
+    )
+    private BigDecimal serviceFee;
+    
     @Enumerated(EnumType.STRING)
     private TransactionType type; // CREDIT, DEBIT
 
@@ -67,5 +74,6 @@ public class Transaction {
     protected void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();
         if (timestamp == null) timestamp = LocalDateTime.now();
+        if (serviceFee == null) serviceFee = BigDecimal.ZERO;
     }
 }

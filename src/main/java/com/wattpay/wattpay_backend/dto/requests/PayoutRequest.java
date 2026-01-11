@@ -8,6 +8,7 @@ import lombok.Data;
 @Data
 public class PayoutRequest {
     private BigDecimal amount;
+    private BigDecimal serviceFee;
     private String description;
     private String payoutMethod;  // WALLET or EXTERNAL
     private String narration;

@@ -7,6 +7,7 @@ import lombok.Data;
 @Data
 public class TransactionRequest {
     private BigDecimal amount;
+    private BigDecimal serviceFee;
     private String description;
     private String paymentType;
     private String paymentMethod;

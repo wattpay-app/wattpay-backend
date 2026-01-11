@@ -85,6 +85,7 @@ public class TransactionService {
             String metadataJson = mapper.writeValueAsString(request.getMetadata());
             Transaction tx = Transaction.builder()
                     .amount(request.getAmount())
+                    .serviceFee(request.getServiceFee())
                     .description(request.getDescription())
                     .reference(reference)
                     .paymentType(request.getPaymentType().toUpperCase())
@@ -105,15 +106,23 @@ public class TransactionService {
 
                 BigDecimal currentBalance = user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
 
-                if (currentBalance.compareTo(request.getAmount()) < 0) {
+                // Total deduction = amount + service fee
+                BigDecimal totalDeduction = request.getAmount()
+                        .add(request.getServiceFee() != null ? request.getServiceFee() : BigDecimal.ZERO);
+
+                if (currentBalance.compareTo(totalDeduction) < 0) {
                     throw new CustomException("Insufficient wallet balance", HttpStatus.BAD_REQUEST);
                 }
 
-                BigDecimal newBalance = currentBalance.subtract(request.getAmount());
+                BigDecimal newBalance = currentBalance.subtract(totalDeduction);
                 user.setWalletBalance(newBalance);
+
+                // Save updated wallet balance
                 userRepository.saveAndFlush(user);
 
-                log.info("💰 Deducted from wallet | user={} | before={} | after={}", userEmail, currentBalance, newBalance);
+                // Optional debug/log
+                log.info("💰 Wallet debited | userId={} | amount={} | serviceFee={} | newBalance={}",
+                        user.getId(), request.getAmount(), request.getServiceFee(), newBalance);
 
                 // 🔹 Build bill payment request
                 BillPaymentRequest billReq = new BillPaymentRequest();
@@ -999,6 +1008,7 @@ public class TransactionService {
             // ----------------------------------------------------------
             Transaction tx = Transaction.builder()
                     .amount(request.getAmount())
+                    .serviceFee(request.getServiceFee())
                     .description(request.getDescription())
                     .reference(reference)
                     .paymentType("PAYOUT")
@@ -1019,28 +1029,45 @@ public class TransactionService {
 
 
             // ----------------------------------------------------------
-            // 3. HANDLE WALLET DEDUCTION
+            // 3. HANDLE WALLET DEDUCTION (AMOUNT + SERVICE FEE)
             // ----------------------------------------------------------
             if ("WALLET".equalsIgnoreCase(request.getPayoutMethod())) {
 
-                BigDecimal currentBalance = user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
-                BigDecimal payoutAmount = request.getAmount();
+                BigDecimal currentBalance =
+                        user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
 
-                log.debug("💰 Wallet Deduction Check | currentBalance={} | payoutAmount={}",
-                        currentBalance, payoutAmount);
+                BigDecimal payoutAmount =
+                        request.getAmount() != null ? request.getAmount() : BigDecimal.ZERO;
 
-                if (currentBalance.compareTo(payoutAmount) < 0) {
-                    log.warn("🚫 Insufficient wallet balance | user={} | balance={} | needed={}",
-                            userEmail, currentBalance, payoutAmount);
-                    throw new CustomException("Insufficient wallet balance", HttpStatus.BAD_REQUEST);
+                BigDecimal serviceFee =
+                        request.getServiceFee() != null ? request.getServiceFee() : BigDecimal.ZERO;
+
+                BigDecimal totalDebit = payoutAmount.add(serviceFee);
+
+                log.debug(
+                    "💰 Wallet Deduction Check | currentBalance={} | payoutAmount={} | serviceFee={} | totalDebit={}",
+                    currentBalance, payoutAmount, serviceFee, totalDebit
+                );
+
+                if (currentBalance.compareTo(totalDebit) < 0) {
+                    log.warn(
+                        "🚫 Insufficient wallet balance | user={} | balance={} | required={}",
+                        userEmail, currentBalance, totalDebit
+                    );
+                    throw new CustomException(
+                        "Insufficient wallet balance (including service fee)",
+                        HttpStatus.BAD_REQUEST
+                    );
                 }
 
-                BigDecimal newBalance = currentBalance.subtract(payoutAmount);
+                BigDecimal newBalance = currentBalance.subtract(totalDebit);
                 user.setWalletBalance(newBalance);
                 userRepository.saveAndFlush(user);
 
-                log.info("💸 Wallet Payout | user={} | before={} | after={}",
-                        userEmail, currentBalance, newBalance);
+                log.info(
+                    "💸 Wallet Payout | user={} | before={} | payout={} | fee={} | after={}",
+                    userEmail, currentBalance, payoutAmount, serviceFee, newBalance
+                );
             }
 
 

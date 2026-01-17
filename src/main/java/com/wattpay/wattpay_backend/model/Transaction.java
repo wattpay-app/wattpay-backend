@@ -9,6 +9,10 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 
+/**
+ * Represents a financial transaction in the system.
+ * Handles wallet charges, payments, and related metadata.
+ */
 @Entity
 @Table(name = "transactions")
 @Getter
@@ -25,18 +29,24 @@ public class Transaction {
     private String reference;
     private String description;
 
+    /** Amount of the transaction (cannot be null) */
     @Column(nullable = false)
     private BigDecimal amount;
 
+    /**
+     * Service fee applied to the transaction.
+     * Default is zero if not provided.
+     */
     @Column(
         name = "service_fee",
         nullable = false,
         columnDefinition = "DECIMAL(19,2) DEFAULT 0"
     )
     private BigDecimal serviceFee;
-    
+
+    /** Type of transaction: CREDIT or DEBIT */
     @Enumerated(EnumType.STRING)
-    private TransactionType type; // CREDIT, DEBIT
+    private TransactionType type;
 
     @Column(name = "payment_type", nullable = false)
     private String paymentType;
@@ -44,8 +54,9 @@ public class Transaction {
     @Column(name = "payment_method", nullable = false)
     private String paymentMethod;
 
+    /** Status of transaction: PENDING, SUCCESS, FAILED */
     @Enumerated(EnumType.STRING)
-    private TransactionStatus status; // PENDING, SUCCESS, FAILED
+    private TransactionStatus status;
 
     private String provider;
     private String providerReference;
@@ -57,6 +68,7 @@ public class Transaction {
     @JsonIgnore
     private User user;
 
+    /** Auto-set to current timestamp on insert */
     @Column(nullable = false, updatable = false, columnDefinition = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
     private LocalDateTime createdAt;
 
@@ -66,14 +78,25 @@ public class Transaction {
     @Column(nullable = true)
     private LocalDateTime completedAt;
 
-    // 🔹 Store JSON metadata as text
+    /** JSON metadata stored as text */
     @Column(columnDefinition = "TEXT")
     private String metadata;
 
+    /**
+     * Ensures default values before persisting.
+     */
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();
         if (timestamp == null) timestamp = LocalDateTime.now();
         if (serviceFee == null) serviceFee = BigDecimal.ZERO;
+    }
+
+    /**
+     * Update timestamp when modifying.
+     */
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = LocalDateTime.now();
     }
 }

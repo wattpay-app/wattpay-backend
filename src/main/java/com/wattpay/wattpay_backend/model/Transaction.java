@@ -39,10 +39,10 @@ public class Transaction {
      */
     @Column(
         name = "service_fee",
-        nullable = false,
-        columnDefinition = "DECIMAL(19,2) DEFAULT 0"
+        nullable = false
     )
     private BigDecimal serviceFee;
+
 
     /** Type of transaction: CREDIT or DEBIT */
     @Enumerated(EnumType.STRING)

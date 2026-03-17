@@ -2,11 +2,11 @@ server:
   # port: 9011
   # SSL CONFIG
   port: 9011
-  ssl:
-    key-store: classpath:keystore.p12
-    key-store-password: Bioconnect@123
-    keyStoreType: PKCS12
-    key-alias: tomcat
+  # ssl:
+  #   key-store: classpath:keystore.p12
+  #   key-store-password: Bioconnect@123
+  #   keyStoreType: PKCS12
+  #   key-alias: tomcat
 
 
 
@@ -88,3 +88,9 @@ collection:
   bank-code: ${collection_bank_code} 
   account-number: ${collection_account_number} 
   currency: ${currency} 
+
+coralpay:
+  base-url: ${coralpay_base_url} 
+  auth: ${coralpay_auth} 
+  username: ${coralpay_username} 
+  password: ${coralpay_password} 

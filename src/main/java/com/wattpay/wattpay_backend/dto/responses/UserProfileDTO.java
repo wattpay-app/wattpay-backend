@@ -24,4 +24,6 @@ public class UserProfileDTO {
      // ✅ Wallet info
     private String walletAccountNumber;
     private String walletAccountBank;
+
+    private Boolean hasTransactionPin;
 }

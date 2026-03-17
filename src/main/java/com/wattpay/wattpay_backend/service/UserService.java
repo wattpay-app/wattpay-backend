@@ -67,7 +67,7 @@ public class UserService {
                 .email(user.getEmail())
                 .phone(user.getPhone())
                 .profileImageUrl(user.getProfileImageUrl())
-                .walletBalance(user.getWalletBalance())
+                .walletBalance(wallet.getBalance())
                 .fwCustomerId(user.getFwCustomerId())
                 .isVerified(user.isVerified())
                 .hasVirtualAccount(user.isHasVirtualAccount())
@@ -77,6 +77,8 @@ public class UserService {
                 // ✅ Wallet fields (safely handle null)
                 .walletAccountNumber(wallet != null ? wallet.getAccountNumber() : null)
                 .walletAccountBank(wallet != null ? wallet.getAccountBankName() : null)
+
+                .hasTransactionPin(user.getTransactionPin() != null && !user.getTransactionPin().isEmpty())
                 .build();
     }
 
@@ -124,13 +126,25 @@ public class UserService {
         }
 
         // apply balance change
+        // if (txType == TransactionType.CREDIT) {
+        //     user.setWalletBalance(user.getWalletBalance().add(amount));
+        // } else if (txType == TransactionType.DEBIT) {
+        //     if (user.getWalletBalance().compareTo(amount) < 0) {
+        //         throw new IllegalArgumentException("Insufficient balance");
+        //     }
+        //     user.setWalletBalance(user.getWalletBalance().subtract(amount));
+        // }
+
+        Optional<Wallet> walletOpt = walletRepository.findByUserId(user.getId());
+        Wallet wallet = walletOpt.orElse(null); // unwrap or null if not present
+
         if (txType == TransactionType.CREDIT) {
-            user.setWalletBalance(user.getWalletBalance().add(amount));
+            wallet.setBalance(wallet.getBalance().add(amount));
         } else if (txType == TransactionType.DEBIT) {
-            if (user.getWalletBalance().compareTo(amount) < 0) {
+            if (wallet.getBalance().compareTo(amount) < 0) {
                 throw new IllegalArgumentException("Insufficient balance");
             }
-            user.setWalletBalance(user.getWalletBalance().subtract(amount));
+            wallet.setBalance(wallet.getBalance().subtract(amount));
         }
 
         // persist updated user

@@ -1,12 +1,19 @@
 package com.wattpay.wattpay_backend.controller;
 
 import com.wattpay.wattpay_backend.dto.requests.ChangePasswordRequest;
+import com.wattpay.wattpay_backend.dto.requests.SetPinRequest;
 import com.wattpay.wattpay_backend.dto.requests.UpdateFcmTokenRequest;
+import com.wattpay.wattpay_backend.dto.requests.UpdatePinRequest;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
+import com.wattpay.wattpay_backend.dto.requests.ValidatePinRequest;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
+import com.wattpay.wattpay_backend.dto.responses.ValidatePinResponse;
 import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.service.PinService;
 import com.wattpay.wattpay_backend.service.UserService;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -21,6 +28,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class UserController {
     private final UserService userService;
+    private final PinService pinService;
 
     @GetMapping("/profile")
     public ResponseEntity<UserProfileDTO> getUserProfile(Authentication authentication) {
@@ -95,6 +103,115 @@ public class UserController {
         userService.removeFcmToken(fcmToken);
         return ResponseEntity.ok().build();
     }
+
+    @PostMapping("/validate-pin")
+    public ResponseEntity<ValidatePinResponse> validatePin(
+            Authentication authentication,
+            @RequestBody ValidatePinRequest request) {
+
+        try {
+            System.out.println("🔐 /validate-pin called");
+
+            String email = authentication.getName();
+            System.out.println("👤 User: " + email);
+
+            boolean valid = pinService.validatePin(email, request.getPin());
+
+            System.out.println("🔐 PIN valid: " + valid);
+
+            if (!valid) {
+                return ResponseEntity.ok(
+                        new ValidatePinResponse(
+                                "error",
+                                "Invalid transaction PIN"
+                        )
+                );
+            }
+
+            return ResponseEntity.ok(
+                    new ValidatePinResponse(
+                            "success",
+                            "PIN validated successfully"
+                    )
+            );
+
+        } catch (Exception e) {
+            e.printStackTrace();
+
+            return ResponseEntity.ok( // 👈 keep consistent (no 500)
+                    new ValidatePinResponse(
+                            "error",
+                            "Unable to validate PIN"
+                    )
+            );
+        }
+    }
+
+
+    /// --------------------------------
+    /// SET PIN
+    /// --------------------------------
+    @PostMapping("/set-pin")
+    public ResponseEntity<?> setPin(
+            Authentication authentication,
+            @RequestBody SetPinRequest request) {
+
+        try {
+            String email = authentication.getName();
+            pinService.setPin(email, request.getPin());
+
+            return ResponseEntity.ok(
+                    Map.of(
+                            "status", "success",
+                            "message", "Transaction PIN set successfully"
+                    )
+            );
+
+        } catch (Exception e) {
+
+            return ResponseEntity.badRequest().body(
+                    Map.of(
+                            "status", "error",
+                            "message", e.getMessage()
+                    )
+            );
+        }
+    }
+
+    /// --------------------------------
+    /// UPDATE PIN
+    /// --------------------------------
+    @PostMapping("/update-pin")
+    public ResponseEntity<?> updatePin(
+            Authentication authentication,
+            @RequestBody UpdatePinRequest request) {
+
+        try {
+            String email = authentication.getName();
+            pinService.updatePin(
+                    email,
+                    request.getCurrentPin(),
+                    request.getNewPin()
+            );
+
+            return ResponseEntity.ok(
+                    Map.of(
+                            "status", "success",
+                            "message", "Transaction PIN updated successfully"
+                    )
+            );
+
+        } catch (Exception e) {
+
+            return ResponseEntity.badRequest().body(
+                    Map.of(
+                            "status", "error",
+                            "message", e.getMessage()
+                    )
+            );
+        }
+    }
+
 
 
 }

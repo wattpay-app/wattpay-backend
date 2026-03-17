@@ -17,6 +17,7 @@ import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentRequest;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillPaymentResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillStatusResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.CheckPaymentResponse;
+import com.wattpay.wattpay_backend.repository.BillPaymentRepository;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
@@ -40,11 +41,14 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
+
 import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.type.TypeReference;
 
@@ -60,6 +64,7 @@ public class TransactionService {
     private final ObjectMapper mapper = new ObjectMapper();
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
+    private final BillPaymentRepository billPaymentRepository;
 
     private final FirebaseNotificationService firebaseNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
@@ -330,13 +335,55 @@ public class TransactionService {
 
 
 
-    // 💳 Get user's transaction history != CANCELLED
+    // // 💳 Get user's transaction history != CANCELLED
+    // public List<Transaction> getUserTransactions(String email) {
+    //     User user = userRepository.findByEmail(email)
+    //             .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
+
+    //     // Fetch only non-cancelled transactions
+    //     return transactionRepository.findByUserAndStatusNotOrderByCreatedAtDesc(user, TransactionStatus.CANCELLED);
+    // }
+
     public List<Transaction> getUserTransactions(String email) {
+        // 1. Get user
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
 
-        // Fetch only non-cancelled transactions
-        return transactionRepository.findByUserAndStatusNotOrderByCreatedAtDesc(user, TransactionStatus.CANCELLED);
+        // 2. Fetch non-cancelled wallet transactions
+        List<Transaction> walletTxs = transactionRepository
+                .findByUserAndStatusNotOrderByCreatedAtDesc(user, TransactionStatus.CANCELLED);
+
+        // 3. Fetch successful bill payments
+        List<BillPayment> billPayments = billPaymentRepository
+                .findByUserIdAndStatusOrderByCreatedAtDesc(user.getId(), "SUCCESS");
+
+        // 4. Map BillPayment → Transaction
+        List<Transaction> billTxs = billPayments.stream().map(bp -> Transaction.builder()
+                .id(bp.getId()) // optional
+                .reference(bp.getReference())
+                .description(bp.getPackageName())
+                .amount(bp.getAmount())
+                .serviceFee(bp.getConvenienceFee() != null ? bp.getConvenienceFee() : BigDecimal.ZERO)
+                .type(TransactionType.DEBIT)
+                .paymentType(bp.getPackageSlug())
+                .paymentMethod(bp.getChannel())
+                .status(TransactionStatus.SUCCESS)
+                .provider(bp.getProvider())
+                .providerReference(bp.getProviderReference())
+                .timestamp(bp.getCreatedAt())
+                .user(user)
+                .metadata(bp.getTokenData())
+                .createdAt(bp.getCreatedAt())
+                .completedAt(bp.getCreatedAt())
+                .build()
+        ).toList();
+
+        // 5. Combine and sort by createdAt descending
+        List<Transaction> allTxs = Stream.concat(walletTxs.stream(), billTxs.stream())
+                .sorted(Comparator.comparing(Transaction::getCreatedAt).reversed())
+                .toList();
+
+        return allTxs;
     }
 
 

@@ -17,6 +17,7 @@ import com.wattpay.wattpay_backend.model.SweepBalance;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.model.UserDeviceToken;
+import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.provider.base.FlutterwaveBillProviderClient;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillCategoryResponse;
 import com.wattpay.wattpay_backend.provider.flutterwave.dto.BillItemResponse;
@@ -31,6 +32,7 @@ import com.wattpay.wattpay_backend.repository.ProcessedWebhooksRepository;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.repository.WalletRepository;
 import com.wattpay.wattpay_backend.service.FirebaseNotificationService;
 import com.wattpay.wattpay_backend.service.SweepBalanceService;
 
@@ -44,6 +46,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -61,6 +64,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     private final FirebaseNotificationService firebaseNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
     private final SweepBalanceService sweepBalanceService;
+    private final WalletRepository walletRepository;
     
 
     @Value("${collection.bank-code}")
@@ -81,7 +85,8 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             TransactionRepository transactionRepository,
             FirebaseNotificationService firebaseNotificationService,
             UserDeviceTokenRepository userDeviceTokenRepository,
-            SweepBalanceService sweepBalanceService
+            SweepBalanceService sweepBalanceService,
+            WalletRepository walletRepository
     ) {
         this.client = client;
         this.config = config;
@@ -91,6 +96,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         this.firebaseNotificationService = firebaseNotificationService;
         this.userDeviceTokenRepository = userDeviceTokenRepository;
         this.sweepBalanceService = sweepBalanceService;
+        this.walletRepository = walletRepository;
     }
 
     @Override
@@ -771,12 +777,20 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         }
 
         // ----------- CREDIT WALLET (ONLY AFTER VERIFIED SUCCESS) ---------------
-        BigDecimal oldBalance = user.getWalletBalance();
-        BigDecimal newBalance = oldBalance.add(verifiedAmount);
-        user.setWalletBalance(newBalance);
-        userRepository.save(user);
+        Wallet wallet = walletRepository.findByUserId(user.getId())
+                .orElseThrow(() -> {
+                    log.error("❌ Wallet not found for user {}", user.getEmail());
+                    return new RuntimeException("Wallet not found");
+                });
 
-        log.info("💰 Wallet funded {} → new balance {}", verifiedAmount, newBalance);
+        BigDecimal oldBalance = wallet.getBalance();
+        BigDecimal newBalance = oldBalance.add(verifiedAmount);
+
+        wallet.setBalance(newBalance);
+        walletRepository.save(wallet);
+
+        log.info("💰 Wallet funded {} → balance {} → {}",
+        verifiedAmount, oldBalance, newBalance);
 
         // ----------- SEND PUSH NOTIFICATION ---------------
         List<UserDeviceToken> devices = userDeviceTokenRepository.findAllByUser(user);
@@ -1013,20 +1027,33 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         // refund wallet only if method = WALLET
         if ("WALLET".equalsIgnoreCase(tx.getPaymentMethod())) {
 
-            BigDecimal old = user.getWalletBalance();
-            BigDecimal updated = old.add(amount);
+            Optional<Wallet> walletOpt = walletRepository.findByUserId(user.getId());
 
-            user.setWalletBalance(updated);
-            userRepository.save(user);
+            if (walletOpt.isEmpty()) {
+                log.error("❌ Wallet not found for user {}", user.getEmail());
+                throw new RuntimeException("Wallet not found for refund");
+            }
 
-            // 🔔 PUSH: refund
-            firebaseNotificationService.sendPayoutRefund(
-                    senderDevices,
-                    amount.toPlainString(),
-                    updated.toPlainString()
-            );
+            Wallet wallet = walletOpt.get();
 
-            log.info("💰 Wallet refunded | before={} | after={}", old, updated);
+            BigDecimal oldBalance = wallet.getBalance();
+            BigDecimal updatedBalance = oldBalance.add(amount);
+
+            wallet.setBalance(updatedBalance);
+            walletRepository.save(wallet);
+
+            log.info("💰 Wallet refunded | before={} | after={}", oldBalance, updatedBalance);
+
+            try {
+                // 🔔 PUSH: refund
+                firebaseNotificationService.sendPayoutRefund(
+                        senderDevices,
+                        amount.toPlainString(),
+                        updatedBalance.toPlainString()
+                );
+            } catch (Exception e) {
+                log.error("❌ Push failed (ignored)", e);
+            }
         }
 
         tx.setStatus(TransactionStatus.FAILED);

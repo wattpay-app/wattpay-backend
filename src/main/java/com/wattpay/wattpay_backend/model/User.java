@@ -59,6 +59,15 @@ public class User {
     @Builder.Default
     private BigDecimal walletBalance = BigDecimal.ZERO;
 
+    @Column(name = "transaction_pin")
+    private String transactionPin;
+
+    @Column(name = "pin_attempts")
+    private Integer pinAttempts = 0;
+
+    @Column(name = "pin_locked_until")
+    private LocalDateTime pinLockedUntil;
+
     // ✅ Automatically track when the user was created
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;

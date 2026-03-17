@@ -24,6 +24,10 @@ public class UserMeter {
     private String meterNumber;
     private String meterAddress;
     private String meterType;
+    private String accountNumber;
+    private String customerType;
+    private String phoneNumber;
+    private String emailAddress;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")

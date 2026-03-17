@@ -1,12 +1,17 @@
 package com.wattpay.wattpay_backend.controller;
 
 import com.wattpay.wattpay_backend.dto.*;
+import com.wattpay.wattpay_backend.dto.requests.SetPinRequest;
+import com.wattpay.wattpay_backend.dto.requests.UpdatePinRequest;
+import com.wattpay.wattpay_backend.dto.requests.ValidatePinRequest;
 import com.wattpay.wattpay_backend.dto.requests.VerifyBvnAndRegisterRequest;
 import com.wattpay.wattpay_backend.dto.responses.SessionResponse;
+import com.wattpay.wattpay_backend.dto.responses.ValidatePinResponse;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.model.UserSession;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.service.AuthService;
+import com.wattpay.wattpay_backend.service.PinService;
 import com.wattpay.wattpay_backend.service.SessionService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,6 +34,7 @@ public class AuthController {
     private final AuthService authService;
     private final SessionService sessionService;
     private final UserRepository userRepo;
+    
 
     @PostMapping("/verify-bvn-and-register")
     public ResponseEntity<?> verifyBvnAndRegister(
@@ -87,4 +93,5 @@ public class AuthController {
         return ResponseEntity.ok().build();
     }
 
+    
 }

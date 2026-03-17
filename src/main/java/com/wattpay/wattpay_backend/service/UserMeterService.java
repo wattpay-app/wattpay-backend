@@ -36,6 +36,10 @@ public class UserMeterService {
                 .meterNumber(request.getMeterNumber())
                 .meterAddress(request.getMeterAddress())
                 .meterType(request.getMeterType())
+                .accountNumber(request.getAccountNumber())
+                .customerType(request.getCustomerType())
+                .emailAddress(request.getEmailAddress())
+                .phoneNumber(request.getPhoneNumber())
                 .user(user)
                 .build();
 

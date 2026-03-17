@@ -2,9 +2,11 @@ package com.wattpay.wattpay_backend.model;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -12,6 +14,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Table(name = "wallets")
+@Builder
 public class Wallet {
 
     @Id
@@ -30,5 +33,8 @@ public class Wallet {
     private LocalDateTime accountExpiration;
     private String note;
     private LocalDateTime createdAt;
+    @Column(nullable = false)
+    @Builder.Default
+    private BigDecimal balance = BigDecimal.ZERO;
 
 }

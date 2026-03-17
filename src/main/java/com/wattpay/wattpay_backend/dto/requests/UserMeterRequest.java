@@ -16,4 +16,8 @@ public class UserMeterRequest {
     private String meterNumber;
     private String meterAddress;
     private String meterType;
+    private String accountNumber;
+    private String customerType;
+    private String phoneNumber;
+    private String emailAddress;
 }

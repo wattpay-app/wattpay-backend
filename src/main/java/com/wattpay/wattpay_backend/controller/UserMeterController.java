@@ -44,4 +44,20 @@ public class UserMeterController {
                 "data", savedMeter
         ));
     }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> deleteUserMeter(
+            @PathVariable Long id,
+            Authentication authentication
+    ) {
+        String email = authentication.getName();
+        userMeterService.deleteUserMeter(email, id);
+
+        return ResponseEntity.ok(Map.of(
+                "status", "success",
+                "message", "User meter deleted successfully"
+        ));
+    }
+
+    
 }

@@ -50,5 +50,5 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Long countByReferredBy(User referredBy);
     
-
+    List<User> findByReferredBy(User referredBy);
 }

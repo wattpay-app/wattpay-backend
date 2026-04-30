@@ -2,6 +2,7 @@ package com.wattpay.wattpay_backend.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -172,101 +173,115 @@ public class BillPaymentService {
                 return;
             }
 
-            BigDecimal cashbackReward;
-            BigDecimal referralReward = BigDecimal.ZERO;
+            // ✅ Cashback is always 50% of commission
+            BigDecimal cashbackReward = percentageOf(commission, BigDecimal.valueOf(50));
 
-            User referrer = user.getReferredBy();
-
-            if (referrer != null) {
-                cashbackReward = percentageOf(commission, BigDecimal.valueOf(25));
-                referralReward = percentageOf(commission, BigDecimal.valueOf(25));
-
-                // walletService.creditWallet(user.getId(), cashbackReward);
-                // walletService.creditWallet(referrer.getId(), referralReward);
-                walletService.creditWallet(
+            walletService.creditWallet(
                     user.getId(),
                     cashbackReward,
                     "Cashback reward",
                     "CASHBACK"
-                );
+            );
 
-                firebaseNotificationService.sendCashbackReward(
+            firebaseNotificationService.sendCashbackReward(
                     userDeviceTokenRepository.findAllByUser(user),
                     cashbackReward.toPlainString()
-                );
+            );
 
-                walletService.creditWallet(
-                    referrer.getId(),
-                    referralReward,
-                    "Referral reward from " + user.getEmail(),
-                    "REFERRAL"
-                );
+            user.setReferralRewardBalance(
+                    user.getReferralRewardBalance() == null
+                            ? cashbackReward
+                            : user.getReferralRewardBalance().add(cashbackReward)
+            );
 
-                firebaseNotificationService.sendReferralReward(
-                    userDeviceTokenRepository.findAllByUser(referrer),
-                    referralReward.toPlainString()
-                );
+            userRepository.save(user);
 
-                user.setReferralRewardBalance(
-                        user.getReferralRewardBalance() == null
-                                ? cashbackReward
-                                : user.getReferralRewardBalance().add(cashbackReward)
-                );
-
-                referrer.setReferralRewardBalance(
-                        referrer.getReferralRewardBalance() == null
-                                ? referralReward
-                                : referrer.getReferralRewardBalance().add(referralReward)
-                );
-
-                userRepository.save(user);
-                userRepository.save(referrer);
-
-                log.info(
-                        "Referral reward applied | user={} cashback={} referrer={} referralReward={} commission={}",
-                        user.getEmail(),
-                        cashbackReward,
-                        referrer.getEmail(),
-                        referralReward,
-                        commission
-                );
-
-            } else {
-                cashbackReward = percentageOf(commission, BigDecimal.valueOf(50));
-
-                // walletService.creditWallet(user.getId(), cashbackReward);
-                walletService.creditWallet(
-                    user.getId(),
+            log.info(
+                    "Cashback reward applied | user={} cashback={} commission={}",
+                    user.getEmail(),
                     cashbackReward,
-                    "Cashback reward",
-                    "CASHBACK"
-                );
+                    commission
+            );
 
-                firebaseNotificationService.sendCashbackReward(
-                    userDeviceTokenRepository.findAllByUser(user),
-                    cashbackReward.toPlainString()
-                );
-
-                user.setReferralRewardBalance(
-                        user.getReferralRewardBalance() == null
-                                ? cashbackReward
-                                : user.getReferralRewardBalance().add(cashbackReward)
-                );
-
-                userRepository.save(user);
-
-                log.info(
-                        "Cashback reward applied | user={} cashback={} commission={}",
-                        user.getEmail(),
-                        cashbackReward,
-                        commission
-                );
-            }
+            // ✅ Referral milestone reward
+            processReferralMilestoneReward(user);
 
         } catch (Exception e) {
-            // Do not fail successful bill payment because reward failed
-            log.error("⚠️ Reward processing failed for payment {}: {}", payment.getReference(), e.getMessage(), e);
+            log.error(
+                    "⚠️ Reward processing failed for payment {}: {}",
+                    payment.getReference(),
+                    e.getMessage(),
+                    e
+            );
         }
+    }
+
+    private void processReferralMilestoneReward(User transactingUser) {
+        User referrer = transactingUser.getReferredBy();
+
+        if (referrer == null) {
+            return;
+        }
+
+        List<User> referredUsers = userRepository.findByReferredBy(referrer);
+
+        long qualifiedReferralCount = referredUsers.stream()
+                .filter(referredUser ->
+                        billPaymentRepository.existsByUserIdAndStatus(
+                                referredUser.getId(),
+                                "SUCCESS"
+                        )
+                )
+                .count();
+
+        int eligibleMilestones = (int) (qualifiedReferralCount / 5);
+        int alreadyPaidMilestones = referrer.getReferralMilestonesPaid() == null
+                ? 0
+                : referrer.getReferralMilestonesPaid();
+
+        int unpaidMilestones = eligibleMilestones - alreadyPaidMilestones;
+
+        if (unpaidMilestones <= 0) {
+            log.info(
+                    "No referral milestone due | referrer={} qualified={} paidMilestones={}",
+                    referrer.getEmail(),
+                    qualifiedReferralCount,
+                    alreadyPaidMilestones
+            );
+            return;
+        }
+
+        BigDecimal referralReward = BigDecimal.valueOf(1000L)
+                .multiply(BigDecimal.valueOf(unpaidMilestones));
+
+        walletService.creditWallet(
+                referrer.getId(),
+                referralReward,
+                "Referral milestone reward: " + (unpaidMilestones * 5) + " qualified referrals",
+                "REFERRAL"
+        );
+
+        firebaseNotificationService.sendReferralReward(
+                userDeviceTokenRepository.findAllByUser(referrer),
+                referralReward.toPlainString()
+        );
+
+        referrer.setReferralMilestonesPaid(eligibleMilestones);
+        referrer.setReferralRewardBalance(
+                referrer.getReferralRewardBalance() == null
+                        ? referralReward
+                        : referrer.getReferralRewardBalance().add(referralReward)
+        );
+
+        userRepository.save(referrer);
+
+        log.info(
+                "Referral milestone reward applied | referrer={} qualified={} milestonesPaid={} reward={}",
+                referrer.getEmail(),
+                qualifiedReferralCount,
+                eligibleMilestones,
+                referralReward
+        );
     }
 
     private String resolveBillerName(BillPayment payment, Map<String, Object> responseData) {

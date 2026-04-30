@@ -11,4 +11,9 @@ public class ReferralProfileDTO {
     private String referralCode;
     private BigDecimal referralRewardBalance;
     private Long totalReferrals;
+
+    private Long qualifiedReferrals;
+    private Integer referralMilestonesPaid;
+    private Integer nextMilestoneRemaining;
+    private BigDecimal nextMilestoneReward;
 }

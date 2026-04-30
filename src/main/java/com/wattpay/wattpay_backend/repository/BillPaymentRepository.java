@@ -15,4 +15,6 @@ public interface BillPaymentRepository extends JpaRepository<BillPayment, Long> 
 
     // ✅ New method to get payments for a user by status, sorted by createdAt descending
     List<BillPayment> findByUserIdAndStatusOrderByCreatedAtDesc(Long userId, String status);
+
+    boolean existsByUserIdAndStatus(Long userId, String status);
 }

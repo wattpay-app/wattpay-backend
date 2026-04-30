@@ -79,6 +79,10 @@ public class User {
     @Builder.Default
     private BigDecimal referralRewardBalance = BigDecimal.ZERO;
 
+    @Column(name = "referral_milestones_paid", nullable = false)
+    @Builder.Default
+    private Integer referralMilestonesPaid = 0;
+
     // ✅ Automatically track when the user was created
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;

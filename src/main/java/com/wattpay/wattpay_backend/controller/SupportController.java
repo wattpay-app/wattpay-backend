@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/support")
+@RequestMapping("/api/support")
 @RequiredArgsConstructor
 public class SupportController {
 

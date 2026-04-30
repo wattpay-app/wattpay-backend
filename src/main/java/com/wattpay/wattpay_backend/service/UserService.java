@@ -79,6 +79,10 @@ public class UserService {
                 .walletAccountNumber(wallet != null ? wallet.getAccountNumber() : null)
                 .walletAccountBank(wallet != null ? wallet.getAccountBankName() : null)
 
+                .pndEnabled(user.isPndEnabled())
+                .pndReason(user.getPndReason())
+                .riskLevel(user.getRiskLevel())
+
                 .hasTransactionPin(user.getTransactionPin() != null && !user.getTransactionPin().isEmpty())
                 .build();
     }

@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.Set;
+import java.security.SecureRandom;
 
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,6 +44,8 @@ public class AuthService {
         private final TransactionService transactionService;
 
         private final MonoClient monoClient;
+
+        private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
         @Value("${file.upload-dir}")
         private String uploadDir;
@@ -83,13 +86,16 @@ public class AuthService {
                         .orElseGet(() -> roleRepo.save(new Role(null, "ROLE_USER")));
 
                 // 1️⃣ Create User
+                User referrer = resolveReferrer(req.getReferralCode(), req.getEmail());
+
                 User user = User.builder()
                         .email(req.getEmail())
                         .password(passwordEncoder.encode(req.getPassword()))
                         .fullName(req.getFullName())
                         .bvn(req.getBvn())
                         .phone(req.getPhone())
-                        .roles(new HashSet<>(Set.of(userRole))) // ✅ mutable set
+                        .referredBy(referrer)
+                        .roles(new HashSet<>(Set.of(userRole)))
                         .enabled(true)
                         .isVerified(true)
                         .hasVirtualAccount(false)
@@ -97,6 +103,10 @@ public class AuthService {
                         .build();
 
                 user = userRepo.save(user);
+
+                user.setReferralCode(generateUniqueReferralCode(user.getId()));
+                user = userRepo.save(user);
+
                 log.info("✅ User created | email={}", user.getEmail());
 
                 // 2️⃣ Create Flutterwave Customer
@@ -114,42 +124,46 @@ public class AuthService {
         @Transactional
         public ResponseEntity<?> verifyBvnAndRegister(VerifyBvnAndRegisterRequest req) {
 
-        BvnDetailsResponse bvnResponse =
-                monoClient.verifyBvnOtp(req.getSessionId(), req.getOtp());
+                BvnDetailsResponse bvnResponse =
+                        monoClient.verifyBvnOtp(req.getSessionId(), req.getOtp());
 
-        if (bvnResponse == null || bvnResponse.getData() == null) {
-                throw new IllegalArgumentException("BVN verification failed");
-        }
+                if (bvnResponse == null || bvnResponse.getData() == null) {
+                        throw new IllegalArgumentException("BVN verification failed");
+                }
 
-        var bvn = bvnResponse.getData();
+                var bvn = bvnResponse.getData();
 
-        if (userRepo.existsByEmail(req.getEmail())) {
-                throw new IllegalArgumentException("Account already linked to this email");
-        }
+                if (userRepo.existsByEmail(req.getEmail())) {
+                        throw new IllegalArgumentException("Account already linked to this email");
+                }
 
-        Role userRole = roleRepo.findByName("ROLE_USER")
-                .orElseGet(() -> roleRepo.save(new Role(null, "ROLE_USER")));
+                Role userRole = roleRepo.findByName("ROLE_USER")
+                        .orElseGet(() -> roleRepo.save(new Role(null, "ROLE_USER")));
 
-        // ✅ Save BVN photo
-        String profileImagePath = null;
-        if (bvn.getPhotoId() != null && !bvn.getPhotoId().isBlank()) {
-                String fileName = "bvn_" + bvn.getBvn() + "_" + System.currentTimeMillis() + ".jpg";
+                // ✅ Save BVN photo
+                String profileImagePath = null;
+                if (bvn.getPhotoId() != null && !bvn.getPhotoId().isBlank()) {
+                        String fileName = "bvn_" + bvn.getBvn() + "_" + System.currentTimeMillis() + ".jpg";
 
-                profileImagePath = ImageUtil.saveBase64Image(
-                        bvn.getPhotoId(),
-                        uploadDir,
-                        fileName
-                );
-        }
+                        profileImagePath = ImageUtil.saveBase64Image(
+                                bvn.getPhotoId(),
+                                uploadDir,
+                                fileName
+                        );
+                }
 
-        // ✅ Create user
-        User user = User.builder()
+                String fullName = bvn.getFirst_name() + " " + bvn.getLast_name();
+                User referrer = resolveReferrer(req.getReferralCode(), req.getEmail());
+
+                // ✅ Create user
+                User user = User.builder()
                 .email(req.getEmail())
                 .password(passwordEncoder.encode(req.getPassword()))
-                .fullName(bvn.getFirst_name() + " " + bvn.getLast_name())
+                .fullName(fullName)
                 .phone(req.getPhone())
                 .bvn(bvn.getBvn())
-                .profileImageUrl(profileImagePath) // ✅ PATH, NOT BASE64
+                .profileImageUrl(profileImagePath)
+                .referredBy(referrer)
                 .roles(new HashSet<>(Set.of(userRole)))
                 .enabled(true)
                 .isVerified(true)
@@ -157,16 +171,19 @@ public class AuthService {
                 .walletBalance(BigDecimal.ZERO)
                 .build();
 
-        user = userRepo.save(user);
+                user = userRepo.save(user);
+                
+                user.setReferralCode(generateUniqueReferralCode(user.getId()));
+                user = userRepo.save(user);
 
-        // External services
-        transactionService.createFwCustomer(user);
-        transactionService.createVirtualAccountForUser(user);
+                // External services
+                transactionService.createFwCustomer(user);
+                transactionService.createVirtualAccountForUser(user);
 
-        user.setHasVirtualAccount(true);
-        userRepo.save(user);
+                user.setHasVirtualAccount(true);
+                userRepo.save(user);
 
-        return ResponseEntity.ok().build();
+                return ResponseEntity.ok().build();
         }
 
 
@@ -188,4 +205,48 @@ public class AuthService {
                 );
         }
 
+
+        // private String generateUniqueReferralCode(String fullName) {
+        //         String base = fullName != null && !fullName.isBlank()
+        //                 ? fullName.replaceAll("[^A-Za-z]", "").toUpperCase()
+        //                 : "WATTPAY";
+
+        //         if (base.length() > 6) {
+        //                 base = base.substring(0, 6);
+        //         }
+
+        //         String code;
+
+        //         do {
+        //                 code = base + (int) (Math.random() * 9000 + 1000);
+        //         } while (userRepo.existsByReferralCode(code));
+
+        //         return code;
+        // }
+
+        private String generateUniqueReferralCode(Long userId) {
+        String code;
+
+        do {
+                String random = String.format("%04d", SECURE_RANDOM.nextInt(10000));
+                code = "WP" + userId + random;
+        } while (userRepo.existsByReferralCode(code));
+
+        return code;
+}
+
+        private User resolveReferrer(String referralCode, String newUserEmail) {
+                if (referralCode == null || referralCode.isBlank()) {
+                        return null;
+                }
+
+                User referrer = userRepo.findByReferralCode(referralCode.trim().toUpperCase())
+                        .orElseThrow(() -> new IllegalArgumentException("Invalid referral code"));
+
+                if (referrer.getEmail().equalsIgnoreCase(newUserEmail)) {
+                        throw new IllegalArgumentException("You cannot use your own referral code");
+                }
+
+                return referrer;
+        }
 }

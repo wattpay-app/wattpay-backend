@@ -19,6 +19,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.wattpay.wattpay_backend.dto.responses.ReferralProfileDTO;
+
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
@@ -213,5 +215,10 @@ public class UserController {
     }
 
 
+    @GetMapping("/referral")
+    public ResponseEntity<ReferralProfileDTO> getReferralProfile(Authentication authentication) {
+        String email = authentication.getName();
+        return ResponseEntity.ok(userService.getReferralProfile(email));
+    }
 
 }

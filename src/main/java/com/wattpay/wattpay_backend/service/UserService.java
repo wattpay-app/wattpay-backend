@@ -4,6 +4,7 @@ import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.ChangePasswordRequest;
 import com.wattpay.wattpay_backend.dto.requests.UpdateFcmTokenRequest;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
+import com.wattpay.wattpay_backend.dto.responses.ReferralProfileDTO;
 import com.wattpay.wattpay_backend.dto.responses.TransactionDTO;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
 import com.wattpay.wattpay_backend.model.Transaction;
@@ -259,6 +260,33 @@ public class UserService {
                 .stream()
                 .map(UserDeviceToken::getFcmToken)
                 .toList();
+    }
+
+
+    public ReferralProfileDTO getReferralProfile(String email) {
+        User user = getUserByEmail(email);
+
+        Long totalReferrals = userRepository.countByReferredBy(user);
+
+        return ReferralProfileDTO.builder()
+                .referralCode(user.getReferralCode())
+                .referralRewardBalance(user.getReferralRewardBalance())
+                .totalReferrals(totalReferrals)
+                .build();
+    }
+
+    @Transactional
+    public void applyReferralCode(User newUser, String referralCode) {
+        if (referralCode == null || referralCode.isBlank()) return;
+
+        User referrer = userRepository.findByReferralCode(referralCode.trim().toUpperCase())
+                .orElseThrow(() -> new IllegalArgumentException("Invalid referral code"));
+
+        if (newUser.getEmail().equalsIgnoreCase(referrer.getEmail())) {
+            throw new IllegalArgumentException("You cannot use your own referral code");
+        }
+
+        newUser.setReferredBy(referrer);
     }
 
 }

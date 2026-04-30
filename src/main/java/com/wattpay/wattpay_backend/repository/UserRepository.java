@@ -43,6 +43,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
         ORDER BY MONTH(u.createdAt)
     """)
     List<Object[]> countUsersByMonth(@Param("year") int year);
+
+    Optional<User> findByReferralCode(String referralCode);
+
+    boolean existsByReferralCode(String referralCode);
+
+    Long countByReferredBy(User referredBy);
     
 
 }

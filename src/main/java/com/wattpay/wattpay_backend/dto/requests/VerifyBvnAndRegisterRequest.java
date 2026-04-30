@@ -20,4 +20,6 @@ public class VerifyBvnAndRegisterRequest {
 
     @NotBlank
     private String password;
+
+    private String referralCode;
 }

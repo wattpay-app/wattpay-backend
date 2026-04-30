@@ -164,4 +164,33 @@ public class FirebaseNotificationService {
                 );
         }
 
+        public void sendCashbackReward(
+                List<UserDeviceToken> devices,
+                String amount
+        ) {
+                send(
+                        devices,
+                        "Cashback Earned 🎉",
+                        "You earned ₦" + amount + " cashback on your bill payment",
+                        Map.of(
+                                "type", "CASHBACK_REWARD",
+                                "amount", amount
+                        )
+                );
+        }
+
+        public void sendReferralReward(
+                List<UserDeviceToken> devices,
+                String amount
+        ) {
+                send(
+                        devices,
+                        "Referral Reward 🎁",
+                        "You earned ₦" + amount + " from your referral",
+                        Map.of(
+                                "type", "REFERRAL_REWARD",
+                                "amount", amount
+                        )
+                );
+        }
 }

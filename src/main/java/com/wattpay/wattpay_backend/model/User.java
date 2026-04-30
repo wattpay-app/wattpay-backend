@@ -68,6 +68,17 @@ public class User {
     @Column(name = "pin_locked_until")
     private LocalDateTime pinLockedUntil;
 
+    @Column(name = "referral_code", unique = true, length = 20)
+    private String referralCode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "referred_by_user_id")
+    private User referredBy;
+
+    @Column(name = "referral_reward_balance", nullable = false)
+    @Builder.Default
+    private BigDecimal referralRewardBalance = BigDecimal.ZERO;
+
     // ✅ Automatically track when the user was created
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -80,4 +91,5 @@ public class User {
     protected void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();
     }
+
 }

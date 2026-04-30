@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
@@ -57,12 +58,14 @@ public class WalletService {
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         Transaction tx = Transaction.builder()
-                .user(user)
-                .amount(amount)
-                .type(TransactionType.DEBIT)
-                .description(description)
-                .reference("DEBIT-" + System.currentTimeMillis())
-                .build();
+        .user(user)
+        .amount(amount)
+        .type(TransactionType.DEBIT)
+        .paymentType("BILL_PAYMENT") // ✅ FIX
+        .description(description != null ? description : "Wallet debit")
+        .reference("DEBIT-" + System.currentTimeMillis())
+        .status(TransactionStatus.SUCCESS)
+        .build();
 
         transactionRepository.save(tx);
     }
@@ -89,12 +92,14 @@ public class WalletService {
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         Transaction tx = Transaction.builder()
-                .user(user)
-                .amount(amount)
-                .type(TransactionType.CREDIT)
-                .description(description)
-                .reference(type + "-" + System.currentTimeMillis())
-                .build();
+        .user(user)
+        .amount(amount)
+        .type(TransactionType.CREDIT)
+        .paymentType("REWARD") // or CASHBACK / REFERRAL
+        .description(description)
+        .reference(type + "-" + System.currentTimeMillis())
+        .status(TransactionStatus.SUCCESS)
+        .build();
 
         transactionRepository.save(tx);
     }

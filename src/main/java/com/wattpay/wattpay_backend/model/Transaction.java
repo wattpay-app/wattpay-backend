@@ -90,6 +90,10 @@ public class Transaction {
         if (createdAt == null) createdAt = LocalDateTime.now();
         if (timestamp == null) timestamp = LocalDateTime.now();
         if (serviceFee == null) serviceFee = BigDecimal.ZERO;
+
+        if (paymentMethod == null) paymentMethod = "WALLET";
+        if (paymentType == null) paymentType = "UNKNOWN";
+        if (status == null) status = TransactionStatus.PENDING;
     }
 
     /**

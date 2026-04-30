@@ -1,6 +1,7 @@
 package com.wattpay.wattpay_backend.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,11 +62,16 @@ public class WalletService {
         .user(user)
         .amount(amount)
         .type(TransactionType.DEBIT)
-        .paymentType("BILL_PAYMENT") // ✅ FIX
+        .paymentType("BILL_PAYMENT")
+        .paymentMethod("WALLET")
         .description(description != null ? description : "Wallet debit")
         .reference("DEBIT-" + System.currentTimeMillis())
         .status(TransactionStatus.SUCCESS)
+        .provider("WATTPAY")
+        .serviceFee(BigDecimal.ZERO)
+        .completedAt(LocalDateTime.now())
         .build();
+
 
         transactionRepository.save(tx);
     }
@@ -95,10 +101,14 @@ public class WalletService {
         .user(user)
         .amount(amount)
         .type(TransactionType.CREDIT)
-        .paymentType("REWARD") // or CASHBACK / REFERRAL
-        .description(description)
-        .reference(type + "-" + System.currentTimeMillis())
+        .paymentType(type != null ? type : "WALLET_CREDIT")
+        .paymentMethod("WALLET")
+        .description(description != null ? description : "Wallet credit")
+        .reference((type != null ? type : "CREDIT") + "-" + System.currentTimeMillis())
         .status(TransactionStatus.SUCCESS)
+        .provider("WATTPAY")
+        .serviceFee(BigDecimal.ZERO)
+        .completedAt(LocalDateTime.now())
         .build();
 
         transactionRepository.save(tx);

@@ -1,19 +1,16 @@
 package com.wattpay.wattpay_backend.service;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
-import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
-import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.model.Wallet;
-import com.wattpay.wattpay_backend.repository.TransactionRepository;
+import com.wattpay.wattpay_backend.model.WalletTransaction;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
+import com.wattpay.wattpay_backend.repository.WalletTransactionRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,29 +21,26 @@ import lombok.extern.slf4j.Slf4j;
 public class WalletService {
 
     private final WalletRepository walletRepository;
-
-    private final TransactionRepository transactionRepository;
+    private final WalletTransactionRepository walletTransactionRepository;
     private final UserRepository userRepository;
-
-    // @Transactional
-    // public void debitWallet(Long userId, BigDecimal amount) {
-
-    //     Wallet wallet = walletRepository.findByUserIdForUpdate(userId);
-
-    //     log.info("User wallet balance: {} ", wallet.getBalance());
-
-    //     if (wallet.getBalance().compareTo(amount) < 0) {
-    //         throw new RuntimeException("Insufficient balance");
-    //     }
-
-    //     wallet.setBalance(wallet.getBalance().subtract(amount));
-    //     walletRepository.save(wallet);
-    // }
+    private final RiskService riskService;
 
     @Transactional
     public void debitWallet(Long userId, BigDecimal amount, String description) {
 
         Wallet wallet = walletRepository.findByUserIdForUpdate(userId);
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        // 🔴 PND BLOCK
+        if (user.isPndEnabled()) {
+            throw new RuntimeException(
+                    user.getPndReason() != null
+                            ? user.getPndReason()
+                            : "Account is temporarily restricted. Please contact support."
+            );
+        }
 
         if (wallet.getBalance().compareTo(amount) < 0) {
             throw new RuntimeException("Insufficient balance");
@@ -55,36 +49,18 @@ public class WalletService {
         wallet.setBalance(wallet.getBalance().subtract(amount));
         walletRepository.save(wallet);
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        // ✅ WALLET TRANSACTION
+        WalletTransaction tx = new WalletTransaction();
+        tx.setUserId(userId);
+        tx.setAmount(amount);
+        tx.setType("DEBIT");
+        tx.setReference("DEBIT-" + System.currentTimeMillis());
+        tx.setStatus("SUCCESS");
 
-        Transaction tx = Transaction.builder()
-        .user(user)
-        .amount(amount)
-        .type(TransactionType.DEBIT)
-        .paymentType("BILL_PAYMENT")
-        .paymentMethod("WALLET")
-        .description(description != null ? description : "Wallet debit")
-        .reference("DEBIT-" + System.currentTimeMillis())
-        .status(TransactionStatus.SUCCESS)
-        .provider("WATTPAY")
-        .serviceFee(BigDecimal.ZERO)
-        .completedAt(LocalDateTime.now())
-        .build();
+        walletTransactionRepository.save(tx);
 
-
-        transactionRepository.save(tx);
+        log.info("💸 Wallet debit | user={} amount={}", user.getEmail(), amount);
     }
-
-
-    // @Transactional
-    // public void creditWallet(Long userId, BigDecimal amount) {
-
-    //     Wallet wallet = walletRepository.findByUserIdForUpdate(userId);
-
-    //     wallet.setBalance(wallet.getBalance().add(amount));
-    //     walletRepository.save(wallet);
-    // }
 
     @Transactional
     public void creditWallet(Long userId, BigDecimal amount, String description, String type) {
@@ -97,22 +73,25 @@ public class WalletService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        Transaction tx = Transaction.builder()
-        .user(user)
-        .amount(amount)
-        .type(TransactionType.CREDIT)
-        .paymentType(type != null ? type : "WALLET_CREDIT")
-        .paymentMethod("WALLET")
-        .description(description != null ? description : "Wallet credit")
-        .reference((type != null ? type : "CREDIT") + "-" + System.currentTimeMillis())
-        .status(TransactionStatus.SUCCESS)
-        .provider("WATTPAY")
-        .serviceFee(BigDecimal.ZERO)
-        .completedAt(LocalDateTime.now())
-        .build();
+        // ✅ WALLET TRANSACTION
+        WalletTransaction tx = new WalletTransaction();
+        tx.setUserId(userId);
+        tx.setAmount(amount);
+        tx.setType(type != null ? type : "CREDIT");
+        tx.setReference((type != null ? type : "CREDIT") + "-" + System.currentTimeMillis());
+        tx.setStatus("SUCCESS");
 
-        transactionRepository.save(tx);
+        walletTransactionRepository.save(tx);
+
+        // 🔥 RISK / PND CHECK
+        if (type != null
+                && !type.equalsIgnoreCase("CASHBACK")
+                && !type.equalsIgnoreCase("REFERRAL")
+                && !type.equalsIgnoreCase("REVERSAL")) {
+
+            riskService.evaluateInflow(user, amount, type);
+        }
+
+        log.info("💰 Wallet credit | user={} amount={} type={}", user.getEmail(), amount, type);
     }
-    
-
 }

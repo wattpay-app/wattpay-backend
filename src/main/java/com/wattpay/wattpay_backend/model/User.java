@@ -83,6 +83,19 @@ public class User {
     @Builder.Default
     private Integer referralMilestonesPaid = 0;
 
+    @Column(name = "pnd_enabled", nullable = false)
+    @Builder.Default
+    private boolean pndEnabled = false;
+
+    @Column(name = "pnd_reason")
+    private String pndReason;
+
+    @Column(name = "pnd_flagged_at")
+    private LocalDateTime pndFlaggedAt;
+
+    @Column(name = "risk_level")
+    private String riskLevel; // LOW, MEDIUM, HIGH
+
     // ✅ Automatically track when the user was created
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;

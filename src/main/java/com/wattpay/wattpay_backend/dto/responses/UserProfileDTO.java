@@ -26,4 +26,8 @@ public class UserProfileDTO {
     private String walletAccountBank;
 
     private Boolean hasTransactionPin;
+
+    private boolean pndEnabled;
+    private String pndReason;
+    private String riskLevel;
 }

@@ -35,6 +35,7 @@ import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
 import com.wattpay.wattpay_backend.service.FirebaseNotificationService;
 import com.wattpay.wattpay_backend.service.SweepBalanceService;
+import com.wattpay.wattpay_backend.service.WalletService;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -65,6 +66,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     private final UserDeviceTokenRepository userDeviceTokenRepository;
     private final SweepBalanceService sweepBalanceService;
     private final WalletRepository walletRepository;
+    private final WalletService walletService;
     
 
     @Value("${collection.bank-code}")
@@ -86,7 +88,8 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             FirebaseNotificationService firebaseNotificationService,
             UserDeviceTokenRepository userDeviceTokenRepository,
             SweepBalanceService sweepBalanceService,
-            WalletRepository walletRepository
+            WalletRepository walletRepository,
+            WalletService walletService
     ) {
         this.client = client;
         this.config = config;
@@ -97,6 +100,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         this.userDeviceTokenRepository = userDeviceTokenRepository;
         this.sweepBalanceService = sweepBalanceService;
         this.walletRepository = walletRepository;
+        this.walletService = walletService;
     }
 
     @Override
@@ -214,13 +218,6 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         return mapper.readValue(res.toString(), BillStatusResponse.class);
     }
 
-
-
-    // @Override
-    // public Object checkPaymentStatus(String reference) throws IOException {
-    //     JSONObject res = client.get("/bills/" + reference + "?verbose=1");
-    //     return res.toString();
-    // }
 
     @Override
     public CheckPaymentResponse checkPaymentStatus(String txRef) throws IOException {
@@ -786,8 +783,14 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         BigDecimal oldBalance = wallet.getBalance();
         BigDecimal newBalance = oldBalance.add(verifiedAmount);
 
-        wallet.setBalance(newBalance);
-        walletRepository.save(wallet);
+        // wallet.setBalance(newBalance);
+        // walletRepository.save(wallet);
+        walletService.creditWallet(
+            user.getId(),
+            verifiedAmount,
+            "Wallet Top-up",
+            "TOPUP"
+        );
 
         log.info("💰 Wallet funded {} → balance {} → {}",
         verifiedAmount, oldBalance, newBalance);
@@ -1039,8 +1042,14 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             BigDecimal oldBalance = wallet.getBalance();
             BigDecimal updatedBalance = oldBalance.add(amount);
 
-            wallet.setBalance(updatedBalance);
-            walletRepository.save(wallet);
+            // wallet.setBalance(updatedBalance);
+            // walletRepository.save(wallet);
+            walletService.creditWallet(
+                user.getId(),
+                amount,
+                "Payout refund",
+                "REVERSAL"
+            );
 
             log.info("💰 Wallet refunded | before={} | after={}", oldBalance, updatedBalance);
 

@@ -937,7 +937,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                     FlutterwaveEnvironment.EXPERIENCE
             );
 
-            log.info("📥 Flutterwave banks response: {}", response);
+            // log.info("📥 Flutterwave banks response: {}", response);
 
             // Validate status
             if (!"success".equalsIgnoreCase(response.optString("status"))) {

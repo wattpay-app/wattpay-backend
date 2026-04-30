@@ -13,7 +13,7 @@ public class AppController {
     @GetMapping("/version")
     public VersionResponse getAppVersion() {
         return new VersionResponse(
-                "1.0.13",              // latest version
+                "1.0.14",              // latest version
                 true,                 // force update or not
                 "Update Available",   // dialog title
                 "A new version of WattPay is available. Please update to continue." // dialog message

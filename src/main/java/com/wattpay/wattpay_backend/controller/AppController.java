@@ -1,22 +1,19 @@
 package com.wattpay.wattpay_backend.controller;
 
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
 import com.wattpay.wattpay_backend.dto.responses.VersionResponse;
+import com.wattpay.wattpay_backend.service.AppVersionService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/app")
+@RequiredArgsConstructor
 public class AppController {
+
+    private final AppVersionService appVersionService;
 
     @GetMapping("/version")
     public VersionResponse getAppVersion() {
-        return new VersionResponse(
-                "1.0.14",              // latest version
-                true,                 // force update or not
-                "Update Available",   // dialog title
-                "A new version of WattPay is available. Please update to continue." // dialog message
-        );
+        return appVersionService.getAppVersion();
     }
 }

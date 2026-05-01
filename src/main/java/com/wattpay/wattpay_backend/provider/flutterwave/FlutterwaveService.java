@@ -1101,7 +1101,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             JSONObject data = response.getJSONObject("data");
 
             VerifyAccountResponse accountLookupResponse = new VerifyAccountResponse(
-                    data.optString("account_number"),
+                    data.optString("account_name"),
                     data.optString("account_number"),
                     request.getBankName(),
                     request.getBankCode()

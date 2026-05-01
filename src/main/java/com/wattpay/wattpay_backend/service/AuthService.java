@@ -206,34 +206,17 @@ public class AuthService {
         }
 
 
-        // private String generateUniqueReferralCode(String fullName) {
-        //         String base = fullName != null && !fullName.isBlank()
-        //                 ? fullName.replaceAll("[^A-Za-z]", "").toUpperCase()
-        //                 : "WATTPAY";
-
-        //         if (base.length() > 6) {
-        //                 base = base.substring(0, 6);
-        //         }
-
-        //         String code;
-
-        //         do {
-        //                 code = base + (int) (Math.random() * 9000 + 1000);
-        //         } while (userRepo.existsByReferralCode(code));
-
-        //         return code;
-        // }
-
         private String generateUniqueReferralCode(Long userId) {
-        String code;
+                String code;
 
-        do {
-                String random = String.format("%04d", SECURE_RANDOM.nextInt(10000));
-                code = "WP" + userId + random;
-        } while (userRepo.existsByReferralCode(code));
+                do {
+                        String random = String.format("%04d", SECURE_RANDOM.nextInt(10000));
+                        code = "WP" + userId + random;
+                } while (userRepo.existsByReferralCode(code));
 
-        return code;
-}
+                return code;
+        }
+        
 
         private User resolveReferrer(String referralCode, String newUserEmail) {
                 if (referralCode == null || referralCode.isBlank()) {

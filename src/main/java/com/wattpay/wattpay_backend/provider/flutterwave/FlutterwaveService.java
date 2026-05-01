@@ -12,6 +12,8 @@ import com.wattpay.wattpay_backend.config.FlutterwaveConfig;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.FlutterwaveWebhook;
+import com.wattpay.wattpay_backend.dto.requests.VerifyAccountRequest;
+import com.wattpay.wattpay_backend.dto.responses.VerifyAccountResponse;
 import com.wattpay.wattpay_backend.model.ProcessedWebhook;
 import com.wattpay.wattpay_backend.model.SweepBalance;
 import com.wattpay.wattpay_backend.model.Transaction;
@@ -1073,4 +1075,42 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         log.info("❌ Payout marked FAILED in DB | ref={}", reference);
     }
 
+
+    public VerifyAccountResponse verifyAccount(VerifyAccountRequest request) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("account_number", request.getAccountNumber());
+            payload.put("account_bank", request.getBankCode());
+
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+            headers.put("Accept", "application/json");
+            // headers.put("Authorization", "Bearer " + flutterwaveSecretKey);
+
+            JSONObject response = client.post(
+                    "/accounts/resolve",
+                    payload,
+                    headers,
+                    FlutterwaveEnvironment.LIVE
+            );
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Account verification failed: " + response);
+            }
+
+            JSONObject data = response.getJSONObject("data");
+
+            VerifyAccountResponse accountLookupResponse = new VerifyAccountResponse(
+                    data.optString("account_number"),
+                    data.optString("account_number"),
+                    request.getBankName(),
+                    request.getBankCode()
+            );
+
+            return accountLookupResponse;
+
+        } catch (Exception e) {
+            throw new RuntimeException("Unable to verify bank account: " + e.getMessage(), e);
+        }
+    }
 }

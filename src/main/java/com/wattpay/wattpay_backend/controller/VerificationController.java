@@ -13,6 +13,7 @@ import com.wattpay.wattpay_backend.dto.requests.VerifyAccountRequest;
 import com.wattpay.wattpay_backend.dto.responses.BvnDetailsResponse;
 import com.wattpay.wattpay_backend.dto.responses.BvnInitiateResponse;
 import com.wattpay.wattpay_backend.dto.responses.VerifyAccountResponse;
+import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveService;
 import com.wattpay.wattpay_backend.service.AccountVerificationService;
 
 import lombok.RequiredArgsConstructor;
@@ -24,13 +25,15 @@ public class VerificationController {
 
 
     private final AccountVerificationService service;
+    private final FlutterwaveService flwService;
 
     @PostMapping("/verify-account")
     public ResponseEntity<VerifyAccountResponse> verifyAccount(
             @RequestBody VerifyAccountRequest request) {
 
             return ResponseEntity.ok(
-                    service.verifyAccount(request)
+                    // service.verifyAccount(request) // MONO account lookup service
+                    flwService.verifyAccount(request) // FLW account lookup service
             );
     }
 

@@ -5,5 +5,6 @@ import lombok.Data;
 @Data
 public class VerifyAccountRequest {
     private String bankName;
+    private String bankCode;
     private String accountNumber;
 }

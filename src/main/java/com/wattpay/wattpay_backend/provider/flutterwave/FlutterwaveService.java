@@ -1137,18 +1137,19 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                     
 
             String endpoint = String.format(
-                    "/charges?status=%s&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",
-                    encode("succeeded"),
-                    encode(virtualAccountId),
-                    encode(fromIso),
-                    encode(toIso),
-                    page,
-                    size
+                "/charges?status=succeeded&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",
+                virtualAccountId,
+                fromIso,
+                toIso,
+                page,
+                size
             );
 
             log.info("🔍 FLW charges uri | uri={}", endpoint);
 
             String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+
+            
 
             Map<String, String> headers = new HashMap<>();
             headers.put("Content-Type", "application/json");

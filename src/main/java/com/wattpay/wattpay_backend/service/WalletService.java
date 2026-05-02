@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.model.WalletTransaction;
+import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
 import com.wattpay.wattpay_backend.repository.WalletTransactionRepository;
@@ -24,6 +25,9 @@ public class WalletService {
     private final WalletTransactionRepository walletTransactionRepository;
     private final UserRepository userRepository;
     private final RiskService riskService;
+
+    private final FirebaseNotificationService firebaseNotificationService;
+    private final UserDeviceTokenRepository userDeviceTokenRepository;
 
     @Transactional
     public void debitWallet(Long userId, BigDecimal amount, String description) {
@@ -67,13 +71,15 @@ public class WalletService {
 
         Wallet wallet = walletRepository.findByUserIdForUpdate(userId);
 
-        wallet.setBalance(wallet.getBalance().add(amount));
+        BigDecimal oldBalance = wallet.getBalance();
+        BigDecimal newBalance = oldBalance.add(amount);
+
+        wallet.setBalance(newBalance);
         walletRepository.save(wallet);
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        // ✅ WALLET TRANSACTION
         WalletTransaction tx = new WalletTransaction();
         tx.setUserId(userId);
         tx.setAmount(amount);
@@ -83,7 +89,6 @@ public class WalletService {
 
         walletTransactionRepository.save(tx);
 
-        // 🔥 RISK / PND CHECK
         if (type != null
                 && !type.equalsIgnoreCase("CASHBACK")
                 && !type.equalsIgnoreCase("REFERRAL")
@@ -92,6 +97,21 @@ public class WalletService {
             riskService.evaluateInflow(user, amount, type);
         }
 
+        try {
+            if ("TOPUP".equalsIgnoreCase(type)) {
+                var devices = userDeviceTokenRepository.findAllByUser(user);
+
+                firebaseNotificationService.sendCreditNotification(
+                        devices,
+                        amount.toPlainString(),
+                        newBalance.toPlainString()
+                );
+            }
+        } catch (Exception e) {
+            log.error("❌ Credit notification failed | userId={}", userId, e);
+        }
+
         log.info("💰 Wallet credit | user={} amount={} type={}", user.getEmail(), amount, type);
     }
+
 }

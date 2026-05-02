@@ -766,12 +766,21 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
         // ----------- CHECK STATUS ---------------
         if (!"succeeded".equalsIgnoreCase(status)) {
-            log.warn("⚠ verifyCharge shows charge {} NOT successful → marking FAILED", chargeId);
+                    log.warn("⚠ verifyCharge shows charge {} NOT successful → marking FAILED", chargeId);
 
-            tx.setStatus(TransactionStatus.FAILED);
-            tx.setCompletedAt(LocalDateTime.now());
-            tx.setMetadata(mapper.writeValueAsString(charge));
-            transactionRepository.save(tx);
+                    tx.setStatus(TransactionStatus.FAILED);
+                    tx.setCompletedAt(LocalDateTime.now());
+                    tx.setMetadata(mapper.writeValueAsString(charge));
+                    transactionRepository.save(tx);
+                    return;
+        }
+
+        if (transactionRepository.existsByProviderAndProviderReferenceAndStatus(
+                "FLUTTERWAVE",
+                chargeId,
+                TransactionStatus.SUCCESS
+        )) {
+            log.warn("⚠️ Flutterwave charge already credited | chargeId={}", chargeId);
             return;
         }
 
@@ -797,66 +806,24 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         log.info("💰 Wallet funded {} → balance {} → {}",
         verifiedAmount, oldBalance, newBalance);
 
-        // ----------- SEND PUSH NOTIFICATION ---------------
-        List<UserDeviceToken> devices = userDeviceTokenRepository.findAllByUser(user);
+        // // ----------- SEND PUSH NOTIFICATION ---------------
+        // List<UserDeviceToken> devices = userDeviceTokenRepository.findAllByUser(user);
 
-        firebaseNotificationService.sendCreditNotification(
-                devices,
-                verifiedAmount.toPlainString(),
-                newBalance.toPlainString()
-        );
+        // firebaseNotificationService.sendCreditNotification(
+        //         devices,
+        //         verifiedAmount.toPlainString(),
+        //         newBalance.toPlainString()
+        // );
 
         // ----------- FINALIZE TRANSACTION AS SUCCESS ---------------
         tx.setStatus(TransactionStatus.SUCCESS);
+        tx.setProviderReference(chargeId);
+        tx.setProvider("FLUTTERWAVE");
         tx.setCompletedAt(LocalDateTime.now());
         tx.setMetadata(mapper.writeValueAsString(charge));
         transactionRepository.save(tx);
 
         log.info("🟢 Transaction SUCCESS: {}", tx.getReference());
-
-        // ----------- AUTO SWEEP TO COLLECTION ACCOUNT ---------------
-        // try {
-        //     // Adjust amount after fees
-        //     BigDecimal feeRate = new BigDecimal("0.0215");
-        //     BigDecimal amountAfterFee = verifiedAmount.multiply(BigDecimal.ONE.subtract(feeRate));
-
-        //     // Persist sweep record
-        //     SweepBalance sweepRecord = sweepBalanceService.createSweep(
-        //             verifiedAmount,
-        //             amountAfterFee,
-        //             "NGN",
-        //             reference
-        //     );
-
-            
-        //     Map<String, Object> payoutRequest = new HashMap<>();
-        //     payoutRequest.put("amount", amountAfterFee);
-        //     payoutRequest.put("description", "Wallet sweep to collection account");
-        //     payoutRequest.put("narration", "Auto wallet sweep");
-        //     payoutRequest.put("payoutMethod", "WALLET");
-
-        //     payoutRequest.put("sourceCurrency", "NGN");
-        //     payoutRequest.put("destinationCurrency", collectionCurrency);
-        //     payoutRequest.put("bankCode", collectionBankCode);
-        //     payoutRequest.put("accountNumber", collectionAccountNumber);
-
-        //     payoutRequest.put("metadata", Map.of(
-        //         "source", "AUTO_SWEEP",
-        //         "fundingReference", reference
-        //     ));
-
-        //     log.info("🔁 Initiating auto payout to payout account | originalAmount={} | afterFee={}", verifiedAmount, amountAfterFee);
-
-        //     String sweepTraceId = FlutterwaveUtils.randomAlphanumeric(32);
-        //     String sweepIdempotencyKey = FlutterwaveUtils.randomAlphanumeric(32);
-
-        //     initiatePayout(payoutRequest, sweepTraceId, sweepIdempotencyKey);
-
-        // } catch (Exception ex) {
-        //     log.error("❌ Auto payout to collection account failed", ex);
-        //     // IMPORTANT: Do NOT rollback wallet funding
-        // }
-
 
 
     }
@@ -1113,4 +1080,88 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             throw new RuntimeException("Unable to verify bank account: " + e.getMessage(), e);
         }
     }
+
+    public List<Map<String, Object>> fetchChargesByCustomer(String customerId) {
+        try {
+            String endpoint = "/charges?customer_id=" + customerId;
+
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+
+            JSONObject response = client.get(
+                    endpoint,
+                    headers,
+                    FlutterwaveEnvironment.LIVE
+            );
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to fetch charges: " + response);
+            }
+
+            JSONArray data = response.getJSONArray("data");
+
+            return data.toList().stream()
+                    .map(obj -> (Map<String, Object>) obj)
+                    .toList();
+
+        } catch (Exception e) {
+            log.error("❌ Error fetching Flutterwave charges for customer={}", customerId, e);
+            throw new RuntimeException(e);
+        }
+    }
+
+
+    public List<Map<String, Object>> listSuccessfulChargesByVirtualAccount(
+        String virtualAccountId,
+        LocalDateTime from,
+        LocalDateTime to,
+        int page,
+        int size
+    ) {
+        try {
+            String fromIso = from.toString();
+            String toIso = to.toString();
+
+            String endpoint = String.format(
+                    "/charges?status=succeeded&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",
+                    virtualAccountId,
+                    fromIso,
+                    toIso,
+                    page,
+                    size
+            );
+
+            String traceId = FlutterwaveUtils.randomAlphanumeric(32);
+
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", "application/json");
+            headers.put("X-Trace-Id", traceId);
+
+            JSONObject response = client.get(
+                    endpoint,
+                    headers,
+                    FlutterwaveEnvironment.EXPERIENCE
+            );
+
+            if (!"success".equalsIgnoreCase(response.optString("status"))) {
+                throw new RuntimeException("Failed to list Flutterwave charges: " + response);
+            }
+
+            JSONArray data = response.optJSONArray("data");
+
+            if (data == null) {
+                return List.of();
+            }
+
+            return data.toList()
+                    .stream()
+                    .map(item -> (Map<String, Object>) item)
+                    .toList();
+
+        } catch (Exception e) {
+            log.error("❌ Error listing Flutterwave VA charges | virtualAccountId={}", virtualAccountId, e);
+            throw new RuntimeException("Unable to list Flutterwave charges: " + e.getMessage(), e);
+        }
+    }
+
 }

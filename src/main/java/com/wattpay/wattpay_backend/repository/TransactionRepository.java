@@ -23,6 +23,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     List<Transaction> findByUserAndStatusNotOrderByCreatedAtDesc(User user, TransactionStatus status);
 
+    boolean existsByProviderReference(String providerReference);
+
+    boolean existsByProviderAndProviderReferenceAndStatus(
+        String provider,
+        String providerReference,
+        TransactionStatus status
+    );
+
     long countBy();
 
     long countByStatus(TransactionStatus status);
@@ -86,7 +94,6 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
         @Param("from") LocalDateTime from,
         @Param("to") LocalDateTime to
     );
-
 
 
 }

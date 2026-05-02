@@ -122,10 +122,17 @@ public class TransactionService {
                 }
 
                 BigDecimal newBalance = currentBalance.subtract(totalDeduction);
-                user.setWalletBalance(newBalance);
+                // user.setWalletBalance(newBalance);
 
-                // Save updated wallet balance
-                userRepository.saveAndFlush(user);
+                // // Save updated wallet balance
+                // userRepository.saveAndFlush(user);
+
+                walletService.debitWallet(
+                        user.getId(),
+                        request.getAmount(),
+                        "Bill Payment"
+                );
+
 
                 // Optional debug/log
                 log.info("💰 Wallet debited | userId={} | amount={} | serviceFee={} | newBalance={}",
@@ -195,7 +202,7 @@ public class TransactionService {
                 return new TransactionResponse(tx.getStatus().name(), billResponse.getData().getTx_ref(), fwStatus);
             }
 
-
+            
 
             // 🔹 Other payment methods (CARD, BANKTRANSFER, etc.)
             Map<String, Object> payload = new HashMap<>();

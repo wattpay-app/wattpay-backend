@@ -37,4 +37,6 @@ public class Wallet {
     @Builder.Default
     private BigDecimal balance = BigDecimal.ZERO;
 
+    private LocalDateTime lastReconciledAt;
+
 }

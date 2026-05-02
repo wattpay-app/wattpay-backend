@@ -36,7 +36,6 @@ spring:
       host: localhost
       port: 6379
 
-  spring:
   mail:
     host: mail.wattpay.com.ng
     port: 465

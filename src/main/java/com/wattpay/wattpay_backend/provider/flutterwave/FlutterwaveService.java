@@ -48,6 +48,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -1123,10 +1124,20 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         int size
     ) {
         try {
+            // DateTimeFormatter formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+
+            // String fromIso = from.atOffset(ZoneOffset.UTC).format(formatter);
+            // String toIso = to.atOffset(ZoneOffset.UTC).format(formatter);
+
             DateTimeFormatter formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
-            String fromIso = from.atOffset(ZoneOffset.UTC).format(formatter);
-            String toIso = to.atOffset(ZoneOffset.UTC).format(formatter);
+            String fromIso = from.atOffset(ZoneOffset.UTC)
+                    .truncatedTo(ChronoUnit.SECONDS)
+                    .format(formatter);
+
+            String toIso = to.atOffset(ZoneOffset.UTC)
+                    .truncatedTo(ChronoUnit.SECONDS)
+                    .format(formatter);
 
             String endpoint = String.format(
                     "/charges?status=%s&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",
@@ -1144,6 +1155,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
 
             Map<String, String> headers = new HashMap<>();
             headers.put("Content-Type", "application/json");
+            headers.put("accept", "application/json");
             headers.put("X-Trace-Id", traceId);
 
             JSONObject response = client.get(

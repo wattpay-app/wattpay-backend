@@ -27,6 +27,7 @@ public class WalletService {
     private final RiskService riskService;
 
     private final FirebaseNotificationService firebaseNotificationService;
+    private final EmailNotificationService emailNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
 
     @Transactional
@@ -50,8 +51,20 @@ public class WalletService {
             throw new RuntimeException("Insufficient balance");
         }
 
-        wallet.setBalance(wallet.getBalance().subtract(amount));
+        BigDecimal newBalance = wallet.getBalance().subtract(amount);
+        wallet.setBalance(newBalance);
         walletRepository.save(wallet);
+
+        try {
+            emailNotificationService.sendWalletDebitEmail(
+                    user,
+                    amount,
+                    newBalance,
+                    description
+            );
+        } catch (Exception e) {
+            log.error("❌ Debit email notification failed | userId={}", userId, e);
+        }
 
         // ✅ WALLET TRANSACTION
         WalletTransaction tx = new WalletTransaction();
@@ -62,6 +75,7 @@ public class WalletService {
         tx.setStatus("SUCCESS");
 
         walletTransactionRepository.save(tx);
+        
 
         log.info("💸 Wallet debit | user={} amount={}", user.getEmail(), amount);
     }
@@ -107,8 +121,20 @@ public class WalletService {
                         newBalance.toPlainString()
                 );
             }
+
         } catch (Exception e) {
             log.error("❌ Credit notification failed | userId={}", userId, e);
+        }
+
+        try {
+            emailNotificationService.sendWalletCreditEmail(
+                    user,
+                    amount,
+                    newBalance,
+                    type
+            );
+        } catch (Exception e) {
+            log.error("❌ Credit email notification failed | userId={}", userId, e);
         }
 
         log.info("💰 Wallet credit | user={} amount={} type={}", user.getEmail(), amount, type);

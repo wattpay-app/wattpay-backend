@@ -1185,8 +1185,5 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         }
     }
 
-    private String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
-    }
 
 }

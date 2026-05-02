@@ -4,7 +4,7 @@ server:
   port: 9011
   ssl:
     key-store: classpath:keystore.p12
-    key-store-password: Bioconnect@123
+    key-store-password: ${SSL_KEYSTORE_PASSWORD}
     keyStoreType: PKCS12
     key-alias: tomcat
 
@@ -35,6 +35,30 @@ spring:
     redis:
       host: localhost
       port: 6379
+
+  spring:
+  mail:
+    host: mail.wattpay.com.ng
+    port: 465
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+    protocol: smtp
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+app:
+  mail:
+    from: "WattPay <no_reply@wattpay.com.ng>"
+    logo-url: "https://asset.wattpay.com.ng/logo.png"        
+
+
 
 jwt:
   secret: ${JWT_SECRET}

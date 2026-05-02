@@ -43,6 +43,8 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -1127,21 +1129,16 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             String toIso = to.atOffset(ZoneOffset.UTC).format(formatter);
 
             String endpoint = String.format(
-                    "/charges?status=succeeded&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",
-                    virtualAccountId,
-                    fromIso,
-                    toIso,
+                    "/charges?status=%s&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",
+                    encode("succeeded"),
+                    encode(virtualAccountId),
+                    encode(fromIso),
+                    encode(toIso),
                     page,
                     size
             );
 
-
-            log.info("🔍 FLW charges query | vaId={} from={} to={}",
-                virtualAccountId, fromIso, toIso);
-
-            log.info("🔍 FLW charges uri | uri={} ",
-                endpoint);
-
+            log.info("🔍 FLW charges uri | uri={}", endpoint);
 
             String traceId = FlutterwaveUtils.randomAlphanumeric(32);
 
@@ -1152,7 +1149,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             JSONObject response = client.get(
                     endpoint,
                     headers,
-                    FlutterwaveEnvironment.EXPERIENCE
+                    FlutterwaveEnvironment.EXPERIENCE 
             );
 
             if (!"success".equalsIgnoreCase(response.optString("status"))) {
@@ -1174,6 +1171,10 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
             log.error("❌ Error listing Flutterwave VA charges | virtualAccountId={}", virtualAccountId, e);
             throw new RuntimeException("Unable to list Flutterwave charges: " + e.getMessage(), e);
         }
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
 }

@@ -44,6 +44,8 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -1119,8 +1121,10 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         int size
     ) {
         try {
-            String fromIso = from.toString();
-            String toIso = to.toString();
+            DateTimeFormatter formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+
+            String fromIso = from.atOffset(ZoneOffset.UTC).format(formatter);
+            String toIso = to.atOffset(ZoneOffset.UTC).format(formatter);
 
             String endpoint = String.format(
                     "/charges?status=succeeded&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",
@@ -1130,6 +1134,14 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                     page,
                     size
             );
+
+
+            log.info("🔍 FLW charges query | vaId={} from={} to={}",
+                virtualAccountId, fromIso, toIso);
+
+            log.info("🔍 FLW charges uri | uri={} ",
+                endpoint);
+
 
             String traceId = FlutterwaveUtils.randomAlphanumeric(32);
 

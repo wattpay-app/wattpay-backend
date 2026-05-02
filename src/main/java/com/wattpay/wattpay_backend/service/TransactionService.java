@@ -68,6 +68,8 @@ public class TransactionService {
 
     private final FirebaseNotificationService firebaseNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
+
+    private final WalletService walletService;
     
 
     @Autowired
@@ -1080,8 +1082,8 @@ public class TransactionService {
             // ----------------------------------------------------------
             if ("WALLET".equalsIgnoreCase(request.getPayoutMethod())) {
 
-                BigDecimal currentBalance =
-                        user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
+                // BigDecimal currentBalance =
+                //         user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
 
                 BigDecimal payoutAmount =
                         request.getAmount() != null ? request.getAmount() : BigDecimal.ZERO;
@@ -1091,30 +1093,13 @@ public class TransactionService {
 
                 BigDecimal totalDebit = payoutAmount.add(serviceFee);
 
-                log.debug(
-                    "💰 Wallet Deduction Check | currentBalance={} | payoutAmount={} | serviceFee={} | totalDebit={}",
-                    currentBalance, payoutAmount, serviceFee, totalDebit
+
+                walletService.debitWallet(
+                        user.getId(),
+                        totalDebit,
+                        "Wallet payout to " + request.getAccountNumber()
                 );
 
-                if (currentBalance.compareTo(totalDebit) < 0) {
-                    log.warn(
-                        "🚫 Insufficient wallet balance | user={} | balance={} | required={}",
-                        userEmail, currentBalance, totalDebit
-                    );
-                    throw new CustomException(
-                        "Insufficient wallet balance (including service fee)",
-                        HttpStatus.BAD_REQUEST
-                    );
-                }
-
-                BigDecimal newBalance = currentBalance.subtract(totalDebit);
-                user.setWalletBalance(newBalance);
-                userRepository.saveAndFlush(user);
-
-                log.info(
-                    "💸 Wallet Payout | user={} | before={} | payout={} | fee={} | after={}",
-                    userEmail, currentBalance, payoutAmount, serviceFee, newBalance
-                );
             }
 
 

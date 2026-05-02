@@ -27,7 +27,7 @@ import java.util.Map;
 public class FlutterwaveVirtualAccountReconciliationService {
 
     private static final String PROVIDER = "FLUTTERWAVE";
-    private static final int PAGE_SIZE = 50;
+    private static final int PAGE_SIZE = 10;
 
     private final WalletRepository walletRepository;
     private final UserRepository userRepository;
@@ -64,11 +64,19 @@ public class FlutterwaveVirtualAccountReconciliationService {
 
         LocalDateTime now = LocalDateTime.now();
 
+        if (wallet.getLastReconciledAt() != null &&
+            wallet.getLastReconciledAt().isAfter(now.minusMinutes(2))) {
+            log.info("⏭ Skipping recently reconciled wallet | walletId={} userId={}",
+                    wallet.getId(), wallet.getUserId());
+            return;
+        }
+
         LocalDateTime from = wallet.getLastReconciledAt() != null
                 ? wallet.getLastReconciledAt().minusMinutes(5)
                 : now.minusDays(2);
 
         LocalDateTime to = now.minusMinutes(1);
+
 
         int page = 1;
 
@@ -105,7 +113,14 @@ public class FlutterwaveVirtualAccountReconciliationService {
     }
 
     private void processCharge(Wallet wallet, Map<String, Object> charge) throws Exception {
-        String chargeId = String.valueOf(charge.get("id"));
+        Object idObj = charge.get("id");
+
+        if (idObj == null) {
+            log.warn("⚠️ Charge missing id, skipping");
+            return;
+        }
+
+        String chargeId = idObj.toString();
         String status = String.valueOf(charge.get("status"));
 
         if (!"succeeded".equalsIgnoreCase(status)) {
@@ -138,9 +153,7 @@ public class FlutterwaveVirtualAccountReconciliationService {
         );
 
         Transaction tx = Transaction.builder()
-                .reference(reference != null && !"null".equalsIgnoreCase(reference)
-                        ? reference
-                        : "FLW-VA-" + chargeId)
+                .reference("FLW-" + chargeId)
                 .description("Wallet Top-up via Virtual Account")
                 .amount(amount)
                 .type(TransactionType.CREDIT)

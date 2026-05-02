@@ -1124,20 +1124,17 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         int size
     ) {
         try {
-            // DateTimeFormatter formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
-            // String fromIso = from.atOffset(ZoneOffset.UTC).format(formatter);
-            // String toIso = to.atOffset(ZoneOffset.UTC).format(formatter);
-
-            DateTimeFormatter formatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
-
-            String fromIso = from.atOffset(ZoneOffset.UTC)
+            String fromIso = from
+                    .atOffset(ZoneOffset.UTC)
                     .truncatedTo(ChronoUnit.SECONDS)
-                    .format(formatter);
+                    .format(DateTimeFormatter.ISO_INSTANT);
 
-            String toIso = to.atOffset(ZoneOffset.UTC)
+            String toIso = to
+                    .atOffset(ZoneOffset.UTC)
                     .truncatedTo(ChronoUnit.SECONDS)
-                    .format(formatter);
+                    .format(DateTimeFormatter.ISO_INSTANT);
+                    
 
             String endpoint = String.format(
                     "/charges?status=%s&virtual_account_id=%s&from=%s&to=%s&page=%d&size=%d",

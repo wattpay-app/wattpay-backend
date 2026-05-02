@@ -1177,7 +1177,9 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
                     .toList();
 
         } catch (Exception e) {
-            log.error("❌ Error listing Flutterwave VA charges | virtualAccountId={}", virtualAccountId, e);
+            log.warn("⚠️ Flutterwave VA charges request failed | virtualAccountId={} message={}",
+                virtualAccountId,
+                e.getMessage());
             throw new RuntimeException("Unable to list Flutterwave charges: " + e.getMessage(), e);
         }
     }

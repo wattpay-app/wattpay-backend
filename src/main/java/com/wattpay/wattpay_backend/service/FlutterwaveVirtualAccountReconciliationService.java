@@ -51,8 +51,10 @@ public class FlutterwaveVirtualAccountReconciliationService {
             try {
                 reconcileWallet(wallet.getId());
             } catch (Exception e) {
-                log.error("❌ Flutterwave VA reconciliation failed | walletId={} userId={}",
-                        wallet.getId(), wallet.getUserId(), e);
+                log.warn("⚠️ Flutterwave VA reconciliation skipped | walletId={} userId={} reason={}",
+                    wallet.getId(),
+                    wallet.getUserId(),
+                    e.getMessage());
             }
         }
     }

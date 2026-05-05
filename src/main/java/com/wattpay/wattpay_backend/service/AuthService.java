@@ -21,8 +21,10 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.security.SecureRandom;
+import java.time.LocalDateTime;
 
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,6 +44,8 @@ public class AuthService {
         private final RefreshTokenRepository refreshTokenRepo;
         private final SessionService sessionService;
         private final TransactionService transactionService;
+        private final EmailNotificationService emailNotificationService;
+        
 
         private final MonoClient monoClient;
 
@@ -232,4 +236,47 @@ public class AuthService {
 
                 return referrer;
         }
+
+        @Transactional
+        public void forgotPassword(String email) {
+                Optional<User> optionalUser = userRepo.findByEmailIgnoreCase(email);
+
+                if (optionalUser.isEmpty()) {
+                        return; // prevent email enumeration
+                }
+
+                User user = optionalUser.get();
+
+                String otp = String.valueOf(new SecureRandom().nextInt(900000) + 100000);
+
+                user.setPasswordResetOtp(passwordEncoder.encode(otp));
+                user.setPasswordResetOtpExpiresAt(LocalDateTime.now().plusMinutes(10));
+
+                userRepo.save(user);
+
+                emailNotificationService.sendPasswordResetEmail(user, otp);
+        }
+
+        @Transactional
+        public void resetPassword(String email, String otp, String newPassword) {
+                User user = userRepo.findByEmailIgnoreCase(email)
+                        .orElseThrow(() -> new RuntimeException("Invalid reset request"));
+
+                if (user.getPasswordResetOtp() == null ||
+                        user.getPasswordResetOtpExpiresAt() == null ||
+                        user.getPasswordResetOtpExpiresAt().isBefore(LocalDateTime.now())) {
+                        throw new RuntimeException("Reset code expired");
+                }
+
+                if (!passwordEncoder.matches(otp, user.getPasswordResetOtp())) {
+                        throw new RuntimeException("Invalid reset code");
+                }
+
+                user.setPassword(passwordEncoder.encode(newPassword));
+                user.setPasswordResetOtp(null);
+                user.setPasswordResetOtpExpiresAt(null);
+
+                userRepo.save(user);
+        }
+
 }

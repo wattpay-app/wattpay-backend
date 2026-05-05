@@ -96,6 +96,12 @@ public class User {
     @Column(name = "risk_level")
     private String riskLevel; // LOW, MEDIUM, HIGH
 
+    @Column(name = "password_reset_otp")
+    private String passwordResetOtp;
+
+    @Column(name = "password_reset_otp_expires_at")
+    private LocalDateTime passwordResetOtpExpiresAt;
+
     // ✅ Automatically track when the user was created
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;

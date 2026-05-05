@@ -1,6 +1,8 @@
 package com.wattpay.wattpay_backend.controller;
 
 import com.wattpay.wattpay_backend.dto.*;
+import com.wattpay.wattpay_backend.dto.requests.ForgotPasswordRequest;
+import com.wattpay.wattpay_backend.dto.requests.ResetPasswordRequest;
 import com.wattpay.wattpay_backend.dto.requests.SetPinRequest;
 import com.wattpay.wattpay_backend.dto.requests.UpdatePinRequest;
 import com.wattpay.wattpay_backend.dto.requests.ValidatePinRequest;
@@ -91,6 +93,27 @@ public class AuthController {
     ) {
         sessionService.closeSession(sessionId);
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
+        authService.forgotPassword(request.getEmail());
+        return ResponseEntity.ok(Map.of(
+            "message", "If the email exists, a reset code has been sent."
+        ));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(@RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(
+            request.getEmail(),
+            request.getOtp(),
+            request.getNewPassword()
+        );
+
+        return ResponseEntity.ok(Map.of(
+            "message", "Password reset successful"
+        ));
     }
 
     

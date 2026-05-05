@@ -115,6 +115,32 @@ public class EmailNotificationService {
         sendHtml(user.getEmail(), "Transfer Failed - Wallet Refunded", html);
     }
 
+    public void sendPasswordResetEmail(User user, String otp) {
+        if (!hasEmail(user)) return;
+
+        String html = buildTemplate(
+                "Password Reset Request",
+                "We received a request to reset your WattPay password.",
+                "Reset Details",
+                """
+                <tr>
+                    <td>Reset Code</td>
+                    <td>
+                        <strong style="font-size:18px; letter-spacing:2px;">
+                            %s
+                        </strong>
+                    </td>
+                </tr>
+                <tr>
+                    <td>Expiry</td>
+                    <td>10 minutes</td>
+                </tr>
+                """.formatted(otp)
+        );
+
+        sendHtml(user.getEmail(), "Reset Your WattPay Password", html);
+    }
+
     private void sendHtml(String to, String subject, String html) {
         try {
             if (to == null || to.isBlank()) return;
@@ -217,4 +243,6 @@ public class EmailNotificationService {
         NumberFormat formatter = NumberFormat.getCurrencyInstance(new Locale("en", "NG"));
         return formatter.format(amount);
     }
+
+    
 }

@@ -19,7 +19,7 @@ import reactor.netty.http.HttpProtocol;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.resources.ConnectionProvider;
 import reactor.util.retry.Retry;
-
+import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import javax.net.ssl.SSLException;
 import java.time.Duration;
 
@@ -97,11 +97,46 @@ public class MonoWebClientConfig {
                 .baseUrl(eCitizenBaseUrl)
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                .clientConnector(new ReactorClientHttpConnector(httpClient()))
+                // .clientConnector(new ReactorClientHttpConnector(httpClient()))
+                .clientConnector(new ReactorClientHttpConnector(eCitizenHttpClient()))
                 .filter(eCitizenLogRequest())
                 .filter(eCitizenLogResponse())
                 .filter(retryFilter())
                 .build();
+    }
+
+    private HttpClient eCitizenHttpClient() {
+        return HttpClient.create(
+                ConnectionProvider.builder("ecitizen-pool")
+                        .maxConnections(100)
+                        .pendingAcquireTimeout(Duration.ofSeconds(30))
+                        .pendingAcquireMaxCount(-1)
+                        .maxIdleTime(Duration.ofMinutes(10))
+                        .maxLifeTime(Duration.ofHours(1))
+                        .evictInBackground(Duration.ofMinutes(5))
+                        .build()
+        )
+                .protocol(HttpProtocol.HTTP11)
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 30_000)
+                .option(ChannelOption.SO_KEEPALIVE, true)
+                .option(ChannelOption.TCP_NODELAY, true)
+                .responseTimeout(Duration.ofSeconds(60))
+                .secure(spec -> {
+                    try {
+                        spec.sslContext(
+                                SslContextBuilder.forClient()
+                                        .trustManager(InsecureTrustManagerFactory.INSTANCE)
+                                        .protocols("TLSv1.3", "TLSv1.2")
+                                        .build()
+                        );
+                    } catch (SSLException e) {
+                        throw new RuntimeException(e);
+                    }
+                })
+                .doOnConnected(conn -> conn
+                        .addHandlerLast(new ReadTimeoutHandler(60))
+                        .addHandlerLast(new WriteTimeoutHandler(60))
+                );
     }
 
     /* -------------------------------------------------------------

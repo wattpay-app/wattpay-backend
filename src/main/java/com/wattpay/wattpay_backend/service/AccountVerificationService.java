@@ -1,16 +1,27 @@
 package com.wattpay.wattpay_backend.service;
 
+import java.util.Map;
+
 import org.springframework.stereotype.Service;
 
+import com.wattpay.wattpay_backend.config.ECitizenClient;
 import com.wattpay.wattpay_backend.config.MonoClient;
 import com.wattpay.wattpay_backend.dto.requests.BvnMethodVerifyRequest;
 import com.wattpay.wattpay_backend.dto.requests.BvnOtpRequest;
+import com.wattpay.wattpay_backend.dto.requests.NinKycInitiateRequest;
+import com.wattpay.wattpay_backend.dto.requests.NinKycSendOtpRequest;
+import com.wattpay.wattpay_backend.dto.requests.NinKycVerifyOtpRequest;
 import com.wattpay.wattpay_backend.dto.requests.VerifyAccountRequest;
 import com.wattpay.wattpay_backend.dto.responses.BvnDetailsResponse;
 import com.wattpay.wattpay_backend.dto.responses.BvnInitiateResponse;
 import com.wattpay.wattpay_backend.dto.responses.MonoAccountLookupResponse;
 import com.wattpay.wattpay_backend.dto.responses.MonoBanksResponse;
 import com.wattpay.wattpay_backend.dto.responses.VerifyAccountResponse;
+
+import com.wattpay.wattpay_backend.dto.requests.NinMethodVerifyRequest;
+import com.wattpay.wattpay_backend.dto.requests.NinOtpRequest;
+import com.wattpay.wattpay_backend.dto.responses.NinDetailsResponse;
+import com.wattpay.wattpay_backend.dto.responses.NinInitiateResponse;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 public class AccountVerificationService {
 
         private final MonoClient monoClient;
+        private final ECitizenClient eCitizenClient;
 
         public VerifyAccountResponse verifyAccount(VerifyAccountRequest request) {
 
@@ -126,5 +138,21 @@ public class AccountVerificationService {
                 );
         }
         
+
+        public Map initiateNin(NinKycInitiateRequest request) {
+                log.info("🔐 Initiating NIN KYC via eCitizen");
+                return eCitizenClient.initiateNinKyc(request);
+        }
+
+        public Map sendNinOtp(NinKycSendOtpRequest request) {
+                log.info("📨 Sending NIN OTP via eCitizen | method={}", request.getMethod());
+                return eCitizenClient.sendNinOtp(request);
+        }
+
+        public Map verifyNinOtp(NinKycVerifyOtpRequest request) {
+                log.info("✅ Verifying NIN OTP via eCitizen");
+                return eCitizenClient.verifyNinOtp(request);
+        }
+
 }
 

@@ -29,6 +29,7 @@ public class User {
     private String fullName;
     private String phone;
     private String bvn;
+    private String nin;
     private String profileImageUrl;
 
     @Column(unique = true)

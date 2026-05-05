@@ -616,8 +616,16 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
     /**
      * Create a Flutterwave Virtual Account and return VA ID
      */
-    public JSONObject createVirtualAccount(String customerId, String reference, String narration,
-                                    String currency, double amount, String accountType, String bvn) throws Exception {
+    public JSONObject createVirtualAccount(
+        String customerId,
+        String reference,
+        String narration,
+        String currency,
+        double amount,
+        String accountType,
+        String bvn,
+        String nin
+    ) throws Exception {
 
         // === PAYLOAD ===
         Map<String, Object> payload = new HashMap<>();
@@ -629,6 +637,10 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         payload.put("narration", narration);
         if (bvn != null && !bvn.isBlank()) {
             payload.put("bvn", bvn);
+        }
+
+        if (nin != null && !nin.isBlank()) {
+            payload.put("nin", nin);
         }
 
         // === HEADERS ===

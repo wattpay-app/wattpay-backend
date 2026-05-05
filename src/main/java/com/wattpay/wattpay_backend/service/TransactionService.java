@@ -956,8 +956,12 @@ public class TransactionService {
     public Wallet createVirtualAccountForUser(User user) {
         try {
             // 0️⃣ Ensure user has BVN
-            if (user.getBvn() == null || user.getBvn().isBlank()) {
-                throw new IllegalArgumentException("User must have a BVN to create a virtual account");
+            // if (user.getBvn() == null || user.getBvn().isBlank()) {
+            //     throw new IllegalArgumentException("User must have a BVN to create a virtual account");
+            // }
+            if ((user.getBvn() == null || user.getBvn().isBlank()) &&
+                (user.getNin() == null || user.getNin().isBlank())) {
+                throw new IllegalArgumentException("User must have either BVN or NIN to create a virtual account");
             }
 
             // 1️⃣ Ensure FW Customer exists
@@ -979,13 +983,14 @@ public class TransactionService {
                     .toUpperCase();
 
             JSONObject vaData = flutterwaveService.createVirtualAccount(
-                    fwCustomerId,
-                    reference,
-                    user.getFullName(),
-                    "NGN",
-                    0,
-                    "static",
-                    user.getBvn()
+                fwCustomerId,
+                reference,
+                user.getFullName(),
+                "NGN",
+                0,
+                "static",
+                user.getBvn(),
+                user.getNin()
             );
 
             // 3️⃣ Build Wallet

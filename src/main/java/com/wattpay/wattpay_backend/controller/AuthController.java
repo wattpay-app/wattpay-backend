@@ -27,6 +27,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.Authentication;
 
+import com.wattpay.wattpay_backend.dto.requests.VerifyNinAndRegisterRequest;
+
 @Slf4j
 @RestController
 @RequestMapping("/api/auth")
@@ -36,6 +38,7 @@ public class AuthController {
     private final AuthService authService;
     private final SessionService sessionService;
     private final UserRepository userRepo;
+    
     
 
     @PostMapping("/verify-bvn-and-register")
@@ -47,6 +50,19 @@ public class AuthController {
         authService.verifyBvnAndRegister(request);
 
         log.info("✅ Registration completed | email={}", request.getEmail());
+
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/verify-nin-and-register")
+    public ResponseEntity<?> verifyNinAndRegister(
+            @Valid @RequestBody VerifyNinAndRegisterRequest request
+    ) {
+        log.info("➡️ Verify NIN & Register | email={}", request.getEmail());
+
+        authService.verifyNinAndRegister(request);
+
+        log.info("✅ NIN registration completed | email={}", request.getEmail());
 
         return ResponseEntity.ok().build();
     }

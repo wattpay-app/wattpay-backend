@@ -1,9 +1,12 @@
 package com.wattpay.wattpay_backend.service;
 
 
+import com.wattpay.wattpay_backend.config.ECitizenClient;
 import com.wattpay.wattpay_backend.config.MonoClient;
 import com.wattpay.wattpay_backend.dto.*;
+import com.wattpay.wattpay_backend.dto.requests.NinKycVerifyOtpRequest;
 import com.wattpay.wattpay_backend.dto.requests.VerifyBvnAndRegisterRequest;
+import com.wattpay.wattpay_backend.dto.requests.VerifyNinAndRegisterRequest;
 import com.wattpay.wattpay_backend.dto.responses.BvnDetailsResponse;
 import com.wattpay.wattpay_backend.helpers.ImageUtil;
 import com.wattpay.wattpay_backend.model.*;
@@ -21,6 +24,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.security.SecureRandom;
@@ -45,6 +49,8 @@ public class AuthService {
         private final SessionService sessionService;
         private final TransactionService transactionService;
         private final EmailNotificationService emailNotificationService;
+
+        private final ECitizenClient eCitizenClient;
         
 
         private final MonoClient monoClient;
@@ -188,6 +194,95 @@ public class AuthService {
                 userRepo.save(user);
 
                 return ResponseEntity.ok().build();
+        }
+
+        @Transactional
+        public ResponseEntity<?> verifyNinAndRegister(VerifyNinAndRegisterRequest req) {
+
+                if (userRepo.existsByEmail(req.getEmail())) {
+                        throw new IllegalArgumentException("Account already linked to this email");
+                }
+
+                // 1️⃣ VERIFY NIN via eCitizen
+                NinKycVerifyOtpRequest verifyRequest = new NinKycVerifyOtpRequest();
+                verifyRequest.setSessionId(req.getSessionId());
+                verifyRequest.setOtp(req.getOtp());
+
+                Map response = eCitizenClient.verifyNinOtp(verifyRequest);
+
+                if (response == null || response.get("data") == null) {
+                        throw new IllegalArgumentException("NIN verification failed");
+                }
+
+                Map data = (Map) response.get("data");
+
+                String nin = getString(data, "nin");
+                String firstName = getString(data, "firstname");
+                String lastName = getString(data, "surname");
+
+                if (firstName == null) firstName = getString(data, "firstName");
+                if (lastName == null) lastName = getString(data, "lastName");
+
+                String fullName = buildFullName(firstName, lastName, req.getEmail());
+
+                // 2️⃣ ROLE
+                Role userRole = roleRepo.findByName("ROLE_USER")
+                        .orElseGet(() -> roleRepo.save(new Role(null, "ROLE_USER")));
+
+                // 3️⃣ REFERRAL
+                User referrer = resolveReferrer(req.getReferralCode(), req.getEmail());
+
+                // 4️⃣ CREATE USER
+                User user = User.builder()
+                        .email(req.getEmail())
+                        .password(passwordEncoder.encode(req.getPassword()))
+                        .fullName(fullName)
+                        .phone(req.getPhone())
+                        .nin(nin)
+                        .referredBy(referrer)
+                        .roles(new HashSet<>(Set.of(userRole)))
+                        .enabled(true)
+                        .isVerified(true)
+                        .hasVirtualAccount(false)
+                        .walletBalance(BigDecimal.ZERO)
+                        .build();
+
+                user = userRepo.save(user);
+
+                user.setReferralCode(generateUniqueReferralCode(user.getId()));
+                user = userRepo.save(user);
+
+                log.info("✅ User created via NIN | email={}", user.getEmail());
+
+                // 5️⃣ CREATE FW CUSTOMER
+                transactionService.createFwCustomer(user);
+
+                // 🔥 6️⃣ CREATE VIRTUAL ACCOUNT USING NIN
+                transactionService.createVirtualAccountForUser(user);
+
+                user.setHasVirtualAccount(true);
+                userRepo.save(user);
+
+                log.info("🎉 NIN registration complete with VA | email={}", user.getEmail());
+
+                return ResponseEntity.ok().build();
+        }
+
+
+        private String getString(Map data, String key) {
+                Object value = data.get(key);
+                return value == null ? null : value.toString();
+        }
+
+        private String buildFullName(String firstName, String lastName, String fallbackEmail) {
+                String fullName = ((firstName == null ? "" : firstName) + " " +
+                        (lastName == null ? "" : lastName)).trim();
+
+                if (!fullName.isBlank()) {
+                        return fullName;
+                }
+
+                return fallbackEmail.split("@")[0];
         }
 
 

@@ -107,6 +107,11 @@ firebase:
 mono:
   secret-key: ${MONO_SECRET_KEY} 
 
+ecitizen:
+  base-url: https://e-citizen.ng:8444/api/v2
+  email: ${ECITIZEN_EMAIL}
+  password: ${ECITIZEN_PASSWORD}
+
 collection:
   bank-code: ${collection_bank_code} 
   account-number: ${collection_account_number} 

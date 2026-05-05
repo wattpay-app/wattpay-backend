@@ -109,7 +109,7 @@ mono:
 
 ecitizen:
   # base-url: https://e-citizen.ng:8444/api/v2
-  base-url: https://127.0.0.1:8444/api/v2
+  base-url: https://host.docker.internal:8444/api/v2
   email: ${ECITIZEN_EMAIL}
   password: ${ECITIZEN_PASSWORD}
 

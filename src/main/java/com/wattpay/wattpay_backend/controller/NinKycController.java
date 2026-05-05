@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/v2/kyc/nin")
+@RequestMapping("/api/kyc/nin")
 public class NinKycController {
 
     private final AccountVerificationService accountVerificationService;

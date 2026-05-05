@@ -3,12 +3,12 @@ package com.wattpay.wattpay_backend.config;
 import com.wattpay.wattpay_backend.dto.requests.NinKycInitiateRequest;
 import com.wattpay.wattpay_backend.dto.requests.NinKycSendOtpRequest;
 import com.wattpay.wattpay_backend.dto.requests.NinKycVerifyOtpRequest;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.OffsetDateTime;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -16,10 +16,12 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ECitizenClient {
 
-    private final WebClient.Builder webClientBuilder;
+    private final WebClient webClient;
+
+    private String cachedToken;
+    private long tokenExpiryTime;
 
     @Value("${ecitizen.base-url}")
     private String baseUrl;
@@ -30,13 +32,8 @@ public class ECitizenClient {
     @Value("${ecitizen.password}")
     private String password;
 
-    private String cachedToken;
-    private long tokenExpiryTime; // epoch millis
-
-    private WebClient client() {
-        return webClientBuilder
-                .baseUrl(baseUrl)
-                .build();
+    public ECitizenClient(@Qualifier("eCitizenWebClient") WebClient webClient) {
+        this.webClient = webClient;
     }
 
     private String getToken() {
@@ -53,7 +50,7 @@ public class ECitizenClient {
                 "password", password
         );
 
-        Map response = client()
+        Map response = webClient
                 .post()
                 .uri("/auth/generate-token")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -89,7 +86,7 @@ public class ECitizenClient {
                     .parse(expirationDate.toString())
                     .toInstant()
                     .toEpochMilli()
-                    - (5 * 60 * 1000); // refresh 5 minutes early
+                    - (5 * 60 * 1000);
         } else {
             tokenExpiryTime = System.currentTimeMillis() + (19 * 60 * 60 * 1000);
         }
@@ -107,15 +104,16 @@ public class ECitizenClient {
         try {
             return callInitiate(request);
         } catch (Exception e) {
-            log.warn("⚠ Token might be expired. Refreshing...");
-
-            clearToken(); // 🔥 THIS is where it's used
+            log.warn("⚠ eCitizen token might be expired while initiating NIN KYC. Refreshing...", e);
+            clearToken();
             return callInitiate(request);
         }
     }
 
     private Map callInitiate(NinKycInitiateRequest request) {
-        return client()
+        log.info("🔐 Calling eCitizen NIN initiate");
+
+        return webClient
                 .post()
                 .uri("/kyc/nin/initiate")
                 .header("Authorization", bearerToken())
@@ -130,8 +128,7 @@ public class ECitizenClient {
         try {
             return callSendNinOtp(request);
         } catch (Exception e) {
-            log.warn("⚠ eCitizen token might be expired while sending NIN OTP. Refreshing...");
-
+            log.warn("⚠ eCitizen token might be expired while sending NIN OTP. Refreshing...", e);
             clearToken();
             return callSendNinOtp(request);
         }
@@ -140,7 +137,7 @@ public class ECitizenClient {
     private Map callSendNinOtp(NinKycSendOtpRequest request) {
         log.info("📨 Calling eCitizen NIN send OTP");
 
-        return client()
+        return webClient
                 .post()
                 .uri("/kyc/nin/send-otp")
                 .header("Authorization", bearerToken())
@@ -155,8 +152,7 @@ public class ECitizenClient {
         try {
             return callVerifyNinOtp(request);
         } catch (Exception e) {
-            log.warn("⚠ eCitizen token might be expired while verifying NIN OTP. Refreshing...");
-
+            log.warn("⚠ eCitizen token might be expired while verifying NIN OTP. Refreshing...", e);
             clearToken();
             return callVerifyNinOtp(request);
         }
@@ -165,7 +161,7 @@ public class ECitizenClient {
     private Map callVerifyNinOtp(NinKycVerifyOtpRequest request) {
         log.info("✅ Calling eCitizen NIN verify OTP");
 
-        return client()
+        return webClient
                 .post()
                 .uri("/kyc/nin/verify")
                 .header("Authorization", bearerToken())

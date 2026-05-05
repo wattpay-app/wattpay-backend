@@ -31,6 +31,9 @@ public class MonoWebClientConfig {
     @Value("${mono.secret-key}")
     private String monoSecretKey;
 
+    @Value("${ecitizen.base-url}")
+    private String eCitizenBaseUrl;
+
     /** Shared high-performance HTTP client (same pattern as Flutterwave) */
     private HttpClient httpClient() {
         return HttpClient.create(
@@ -86,6 +89,22 @@ public class MonoWebClientConfig {
     }
 
     /* -------------------------------------------------------------
+    *  ECITIZEN API CLIENT
+    * ------------------------------------------------------------- */
+    @Bean(name = "eCitizenWebClient")
+    public WebClient eCitizenWebClient(WebClient.Builder builder) {
+        return builder
+                .baseUrl(eCitizenBaseUrl)
+                .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .clientConnector(new ReactorClientHttpConnector(httpClient()))
+                .filter(eCitizenLogRequest())
+                .filter(eCitizenLogResponse())
+                .filter(retryFilter())
+                .build();
+    }
+
+    /* -------------------------------------------------------------
      *  FILTERS
      * ------------------------------------------------------------- */
     private ExchangeFilterFunction logRequest() {
@@ -98,6 +117,20 @@ public class MonoWebClientConfig {
     private ExchangeFilterFunction logResponse() {
         return ExchangeFilterFunction.ofResponseProcessor(response -> {
             log.debug("⬅️ Mono Response | HTTP {}", response.statusCode());
+            return Mono.just(response);
+        });
+    }
+
+    private ExchangeFilterFunction eCitizenLogRequest() {
+        return ExchangeFilterFunction.ofRequestProcessor(request -> {
+            log.debug("➡️ eCitizen Request | {} {}", request.method(), request.url());
+            return Mono.just(request);
+        });
+    }
+
+    private ExchangeFilterFunction eCitizenLogResponse() {
+        return ExchangeFilterFunction.ofResponseProcessor(response -> {
+            log.debug("⬅️ eCitizen Response | HTTP {}", response.statusCode());
             return Mono.just(response);
         });
     }

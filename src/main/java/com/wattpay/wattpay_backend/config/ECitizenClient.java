@@ -6,6 +6,7 @@ import com.wattpay.wattpay_backend.dto.requests.NinKycVerifyOtpRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.OffsetDateTime;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -41,7 +42,6 @@ public class ECitizenClient {
     private String getToken() {
         long now = System.currentTimeMillis();
 
-        // ✅ If token still valid, reuse
         if (cachedToken != null && now < tokenExpiryTime) {
             return cachedToken;
         }
@@ -66,27 +66,35 @@ public class ECitizenClient {
             throw new IllegalStateException("Unable to authenticate with eCitizen");
         }
 
-        Object token =
-                response.get("accessToken") != null
-                        ? response.get("accessToken")
-                        : response.get("token");
+        Object token = response.get("jwtToken");
 
         if (token == null && response.get("data") instanceof Map data) {
-            token = data.get("accessToken") != null
-                    ? data.get("accessToken")
-                    : data.get("token");
+            token = data.get("jwtToken");
         }
 
         if (token == null) {
-            throw new IllegalStateException("eCitizen login token not found");
+            throw new IllegalStateException("eCitizen jwtToken not found");
         }
 
         cachedToken = token.toString();
 
-        // ✅ Set expiry (20 hours minus safety buffer)
-        tokenExpiryTime = System.currentTimeMillis() + (19 * 60 * 60 * 1000);
+        Object expirationDate = response.get("expirationDate");
 
-        log.info("✅ eCitizen token cached (valid ~19 hours)");
+        if (expirationDate == null && response.get("data") instanceof Map data) {
+            expirationDate = data.get("expirationDate");
+        }
+
+        if (expirationDate != null) {
+            tokenExpiryTime = OffsetDateTime
+                    .parse(expirationDate.toString())
+                    .toInstant()
+                    .toEpochMilli()
+                    - (5 * 60 * 1000); // refresh 5 minutes early
+        } else {
+            tokenExpiryTime = System.currentTimeMillis() + (19 * 60 * 60 * 1000);
+        }
+
+        log.info("✅ eCitizen token cached until {}", expirationDate);
 
         return cachedToken;
     }

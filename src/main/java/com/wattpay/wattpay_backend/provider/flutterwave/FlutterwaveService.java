@@ -627,6 +627,17 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         String nin
     ) throws Exception {
 
+        log.info("🏦 Creating Flutterwave virtual account");
+        log.info(
+                "➡️ customerId={} | reference={} | amount={} | currency={} | accountType={} | narration={}",
+                customerId,
+                reference,
+                amount,
+                currency,
+                accountType,
+                narration
+        );
+
         // === PAYLOAD ===
         Map<String, Object> payload = new HashMap<>();
         payload.put("reference", reference != null ? reference : UUID.randomUUID().toString());
@@ -635,13 +646,18 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         payload.put("currency", currency != null ? currency : "NGN");
         payload.put("account_type", accountType != null ? accountType : "static");
         payload.put("narration", narration);
+
         if (bvn != null && !bvn.isBlank()) {
             payload.put("bvn", bvn);
+            log.info("➡️ Using BVN: ****{}", bvn.substring(Math.max(0, bvn.length() - 4)));
         }
 
         if (nin != null && !nin.isBlank()) {
             payload.put("nin", nin);
+            log.info("➡️ Using NIN: ****{}", nin.substring(Math.max(0, nin.length() - 4)));
         }
+
+        log.debug("📦 Flutterwave VA payload: {}", payload);
 
         // === HEADERS ===
         String traceId = FlutterwaveUtils.randomAlphanumeric(32);
@@ -653,17 +669,55 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         headers.put("X-Trace-Id", traceId);
         headers.put("X-Idempotency-Key", idempotencyKey);
 
-        // === REQUEST ===
-        JSONObject res = client.post("/virtual-accounts", new JSONObject(payload), headers, FlutterwaveEnvironment.EXPERIENCE);
+        log.debug(
+                "🪪 Headers | traceId={} | idempotencyKey={}",
+                traceId,
+                idempotencyKey
+        );
 
-        if (!"success".equalsIgnoreCase(res.optString("status"))) {
-            throw new RuntimeException("Flutterwave create-virtual-account error: " + res.toString());
+        try {
+
+            // === REQUEST ===
+            JSONObject res = client.post(
+                    "/virtual-accounts",
+                    new JSONObject(payload),
+                    headers,
+                    FlutterwaveEnvironment.EXPERIENCE
+            );
+
+            log.info("⬅️ Flutterwave response: {}", res);
+
+            if (!"success".equalsIgnoreCase(res.optString("status"))) {
+
+                log.error("❌ Flutterwave create virtual account failed: {}", res);
+
+                throw new RuntimeException(
+                        "Flutterwave create-virtual-account error: " + res
+                );
+            }
+
+            JSONObject data = res.getJSONObject("data");
+
+            log.info(
+                    "✅ Virtual account created | accountNumber={} | bankName={}",
+                    data.optString("account_number"),
+                    data.optString("bank_name")
+            );
+
+            return data;
+
+        } catch (Exception e) {
+
+            log.error(
+                    "❌ Error creating Flutterwave virtual account | customerId={} | message={}",
+                    customerId,
+                    e.getMessage(),
+                    e
+            );
+
+            throw e;
         }
-
-        return res.getJSONObject("data");
     }
-
-    
 
     /**
      * Flutterwave Webhook

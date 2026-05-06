@@ -132,5 +132,15 @@ public class AuthController {
         ));
     }
 
-    
+    @GetMapping("/check-email")
+    public ResponseEntity<?> checkEmail(@RequestParam String email) {
+        boolean exists = userRepo.existsByEmail(email.trim());
+
+        return ResponseEntity.ok(Map.of(
+                "available", !exists,
+                "message", exists
+                        ? "An account already exists with this email. Please login instead."
+                        : "Email is available"
+        ));
+    }
 }

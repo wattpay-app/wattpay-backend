@@ -13,6 +13,9 @@ import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
 import com.wattpay.wattpay_backend.repository.WalletTransactionRepository;
 
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -70,6 +73,7 @@ public class WalletService {
         WalletTransaction tx = new WalletTransaction();
         tx.setUserId(userId);
         tx.setAmount(amount);
+        tx.setBalance(newBalance);
         tx.setType("DEBIT");
         tx.setReference("DEBIT-" + System.currentTimeMillis());
         tx.setStatus("SUCCESS");
@@ -97,6 +101,7 @@ public class WalletService {
         WalletTransaction tx = new WalletTransaction();
         tx.setUserId(userId);
         tx.setAmount(amount);
+        tx.setBalance(newBalance);
         tx.setType(type != null ? type : "CREDIT");
         tx.setReference((type != null ? type : "CREDIT") + "-" + System.currentTimeMillis());
         tx.setStatus("SUCCESS");
@@ -111,6 +116,28 @@ public class WalletService {
             riskService.evaluateInflow(user, amount, type);
         }
 
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendCreditNotificationsAfterCommit(user, amount, newBalance, type);
+                }
+            });
+        } else {
+            sendCreditNotificationsAfterCommit(user, amount, newBalance, type);
+        }
+
+        log.info("💰 Wallet credit | user={} amount={} type={} oldBalance={} newBalance={}",
+                user.getEmail(), amount, type, oldBalance, newBalance);
+    }
+
+
+    private void sendCreditNotificationsAfterCommit(
+        User user,
+        BigDecimal amount,
+        BigDecimal newBalance,
+        String type
+    ) {
         try {
             if ("TOPUP".equalsIgnoreCase(type)) {
                 var devices = userDeviceTokenRepository.findAllByUser(user);
@@ -121,9 +148,8 @@ public class WalletService {
                         newBalance.toPlainString()
                 );
             }
-
         } catch (Exception e) {
-            log.error("❌ Credit notification failed | userId={}", userId, e);
+            log.error("❌ Credit push notification failed | userId={}", user.getId(), e);
         }
 
         try {
@@ -134,10 +160,7 @@ public class WalletService {
                     type
             );
         } catch (Exception e) {
-            log.error("❌ Credit email notification failed | userId={}", userId, e);
+            log.error("❌ Credit email notification failed | userId={}", user.getId(), e);
         }
-
-        log.info("💰 Wallet credit | user={} amount={} type={}", user.getEmail(), amount, type);
     }
-
 }

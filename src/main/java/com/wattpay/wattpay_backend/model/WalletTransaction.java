@@ -21,11 +21,14 @@ public class WalletTransaction {
 
     private BigDecimal amount;
 
+    private BigDecimal balance; // balance after transaction
+
     private String type; // DEBIT CREDIT REVERSAL
 
     private String reference;
 
     private String status; // SUCCESS PENDING
+    
 
     private LocalDateTime createdAt;
 

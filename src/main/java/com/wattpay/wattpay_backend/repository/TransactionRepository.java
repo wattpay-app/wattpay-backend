@@ -7,9 +7,13 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
 
@@ -29,6 +33,19 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
         String provider,
         String providerReference,
         TransactionStatus status
+    );
+
+    Page<Transaction> findByUserAndStatusNot(
+            User user,
+            TransactionStatus status,
+            Pageable pageable
+    );
+
+    List<Transaction> findByUserAndStatusNotAndCreatedAtBetweenOrderByCreatedAtDesc(
+        User user,
+        TransactionStatus status,
+        LocalDateTime startDate,
+        LocalDateTime endDate
     );
 
     long countBy();
@@ -94,6 +111,24 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
         @Param("from") LocalDateTime from,
         @Param("to") LocalDateTime to
     );
+
+    @Query("""
+        SELECT COALESCE(SUM(t.amount), 0)
+        FROM Transaction t
+        WHERE t.user = :user
+        AND t.type = 'CREDIT'
+        AND t.status != 'CANCELLED'
+    """)
+    BigDecimal getTotalInflow(@Param("user") User user);
+
+    @Query("""
+        SELECT COALESCE(SUM(t.amount), 0)
+        FROM Transaction t
+        WHERE t.user = :user
+        AND t.type = 'DEBIT'
+        AND t.status != 'CANCELLED'
+    """)
+    BigDecimal getTotalOutflow(@Param("user") User user);
 
 
 }

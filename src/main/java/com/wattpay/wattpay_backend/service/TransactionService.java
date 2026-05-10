@@ -8,7 +8,9 @@ import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
 import com.wattpay.wattpay_backend.dto.responses.OutflowTransactionResponse;
+import com.wattpay.wattpay_backend.dto.responses.PaginatedTransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
+import com.wattpay.wattpay_backend.dto.responses.TransactionSummaryDTO;
 import com.wattpay.wattpay_backend.exception.CustomException;
 import com.wattpay.wattpay_backend.model.*;
 import com.wattpay.wattpay_backend.provider.flutterwave.FlutterwaveService;
@@ -28,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -39,6 +42,7 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
@@ -51,6 +55,10 @@ import java.util.stream.Stream;
 
 import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.type.TypeReference;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 
 @Slf4j
@@ -393,6 +401,80 @@ public class TransactionService {
                 .toList();
 
         return allTxs;
+    }
+
+
+    // public Page<Transaction> getUserTransactionsPaginated(String email, int page, int size) {
+    //     User user = userRepository.findByEmail(email)
+    //             .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
+
+    //     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+
+    //     return transactionRepository
+    //             .findByUserAndStatusNot(user, TransactionStatus.CANCELLED, pageable);
+    // }
+
+    public PaginatedTransactionResponse getUserTransactionsPaginated(
+        String email,
+        int page,
+        int size
+    ) {
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() ->
+                        new UsernameNotFoundException("User not found: " + email));
+
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by(Sort.Direction.DESC, "createdAt")
+        );
+
+        Page<Transaction> txPage = transactionRepository
+                .findByUserAndStatusNot(
+                        user,
+                        TransactionStatus.CANCELLED,
+                        pageable
+                );
+
+        BigDecimal inflow = transactionRepository.getTotalInflow(user);
+        BigDecimal outflow = transactionRepository.getTotalOutflow(user);
+
+        TransactionSummaryDTO summary = TransactionSummaryDTO.builder()
+                .totalInflow(inflow != null ? inflow : BigDecimal.ZERO)
+                .totalOutflow(outflow != null ? outflow : BigDecimal.ZERO)
+                .transactionCount(txPage.getTotalElements())
+                .build();
+
+        return PaginatedTransactionResponse.builder()
+                .content(txPage.getContent())
+                .page(txPage.getNumber())
+                .size(txPage.getSize())
+                .totalPages(txPage.getTotalPages())
+                .totalElements(txPage.getTotalElements())
+                .last(txPage.isLast())
+                .summary(summary)
+                .build();
+    }
+
+    public List<Transaction> getUserStatementTransactions(
+        String email,
+        LocalDate startDate,
+        LocalDate endDate
+    ) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
+
+        LocalDateTime start = startDate.atStartOfDay();
+        LocalDateTime end = endDate.atTime(23, 59, 59);
+
+        return transactionRepository
+                .findByUserAndStatusNotAndCreatedAtBetweenOrderByCreatedAtDesc(
+                        user,
+                        TransactionStatus.CANCELLED,
+                        start,
+                        end
+                );
     }
 
 

@@ -163,4 +163,7 @@ public class WalletService {
             log.error("❌ Credit email notification failed | userId={}", user.getId(), e);
         }
     }
+
+
+
 }

@@ -19,9 +19,15 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 @Slf4j
 @RestController
@@ -70,6 +76,32 @@ public class TransactionController {
         public ResponseEntity<List<Transaction>> getUserTransactions(Authentication authentication) {
                 String email = authentication.getName();
                 return ResponseEntity.ok(transactionService.getUserTransactions(email));
+        }
+
+        @GetMapping("/user-paginated")
+        public ResponseEntity<Page<Transaction>> getUserTransactions(
+                Authentication authentication,
+                @RequestParam(defaultValue = "0") int page,
+                @RequestParam(defaultValue = "20") int size
+        ) {
+                String email = authentication.getName();
+                return ResponseEntity.ok(transactionService.getUserTransactionsPaginated(email, page, size));
+        }
+
+        @GetMapping("/user/statement")
+        public ResponseEntity<List<Transaction>> getUserStatementTransactions(
+                Authentication authentication,
+                @RequestParam String startDate,
+                @RequestParam String endDate
+        ) {
+                String email = authentication.getName();
+
+                LocalDate start = LocalDate.parse(startDate);
+                LocalDate end = LocalDate.parse(endDate);
+
+                return ResponseEntity.ok(
+                        transactionService.getUserStatementTransactions(email, start, end)
+                );
         }
 
         @PostMapping("/cancel")

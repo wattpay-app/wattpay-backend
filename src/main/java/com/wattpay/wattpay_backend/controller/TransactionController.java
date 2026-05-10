@@ -3,6 +3,7 @@ package com.wattpay.wattpay_backend.controller;
 import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
 import com.wattpay.wattpay_backend.dto.responses.OutflowTransactionResponse;
+import com.wattpay.wattpay_backend.dto.responses.PaginatedTransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
@@ -79,13 +80,16 @@ public class TransactionController {
         }
 
         @GetMapping("/user-paginated")
-        public ResponseEntity<Page<Transaction>> getUserTransactions(
+        public ResponseEntity<PaginatedTransactionResponse> getUserTransactions(
                 Authentication authentication,
                 @RequestParam(defaultValue = "0") int page,
                 @RequestParam(defaultValue = "20") int size
         ) {
-                String email = authentication.getName();
-                return ResponseEntity.ok(transactionService.getUserTransactionsPaginated(email, page, size));
+        String email = authentication.getName();
+
+        return ResponseEntity.ok(
+                transactionService.getUserTransactionsPaginated(email, page, size)
+        );
         }
 
         @GetMapping("/user/statement")

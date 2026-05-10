@@ -351,16 +351,6 @@ public class TransactionService {
     }
 
 
-
-    // // 💳 Get user's transaction history != CANCELLED
-    // public List<Transaction> getUserTransactions(String email) {
-    //     User user = userRepository.findByEmail(email)
-    //             .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
-
-    //     // Fetch only non-cancelled transactions
-    //     return transactionRepository.findByUserAndStatusNotOrderByCreatedAtDesc(user, TransactionStatus.CANCELLED);
-    // }
-
     public List<Transaction> getUserTransactions(String email) {
         // 1. Get user
         User user = userRepository.findByEmail(email)
@@ -404,15 +394,6 @@ public class TransactionService {
     }
 
 
-    // public Page<Transaction> getUserTransactionsPaginated(String email, int page, int size) {
-    //     User user = userRepository.findByEmail(email)
-    //             .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
-
-    //     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
-
-    //     return transactionRepository
-    //             .findByUserAndStatusNot(user, TransactionStatus.CANCELLED, pageable);
-    // }
 
     public PaginatedTransactionResponse getUserTransactionsPaginated(
         String email,

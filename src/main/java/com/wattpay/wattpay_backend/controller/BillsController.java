@@ -61,4 +61,14 @@ public class BillsController {
     public ResponseEntity<?> lookup(@PathVariable String id) {
         return ResponseEntity.ok(coralPayService.transactionLookup(id));
     }
+
+    @PostMapping("/admin/migrate-bill-payments")
+    public ResponseEntity<Map<String, Object>> migrateBillPayments() {
+        int created = billPaymentService.migrateExistingBillPaymentsToTransactions();
+
+        return ResponseEntity.ok(Map.of(
+                "status", "success",
+                "created", created
+        ));
+    }
 }

@@ -130,5 +130,5 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     """)
     BigDecimal getTotalOutflow(@Param("user") User user);
 
-
+    boolean existsByReference(String reference);
 }

@@ -2,6 +2,7 @@ package com.wattpay.wattpay_backend.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,6 +24,11 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.math.RoundingMode;
 
+import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
+import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
+import com.wattpay.wattpay_backend.model.Transaction;
+import com.wattpay.wattpay_backend.repository.TransactionRepository;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -34,37 +40,35 @@ public class BillPaymentService {
     private final UserRepository userRepository;
     private final FirebaseNotificationService firebaseNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
+    private final TransactionRepository transactionRepository;
 
     @Transactional
     public Object vendBill(String userEmail, Map<String, Object> payload) {
 
         log.info("🔹 Starting bill vending for user: {}", userEmail);
 
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        String reference = "WTP_" + UUID.randomUUID();
+        Transaction tx = null;
+
         try {
-            // 🔹 Fetch user
             User user = userRepository.findByEmail(userEmail)
                     .orElseThrow(() -> new UsernameNotFoundException("User not found: " + userEmail));
+
             Long userId = user.getId();
-            log.info("User found. ID: {}", userId);
 
             BigDecimal amount = new BigDecimal(payload.get("amount").toString());
-            String reference = "WTP_" + UUID.randomUUID();
 
             log.info("Generated payment reference: {}", reference);
             log.info("Bill amount: {}", amount);
 
-            // 🔹 Debit wallet
-            log.info("Debiting wallet for userId: {} amount: {}", userId, amount);
-            // walletService.debitWallet(userId, amount);
             walletService.debitWallet(
-                userId,
-                amount,
-                "Bill payment: " + payload.get("packageSlug")
+                    userId,
+                    amount,
+                    "Bill payment: " + payload.get("packageSlug")
             );
 
-            log.info("Wallet debit successful");
-
-            // 🔹 Create initial payment record with PENDING
             BillPayment payment = new BillPayment();
             payment.setReference(reference);
             payment.setUserId(userId);
@@ -76,86 +80,153 @@ public class BillPaymentService {
             payment.setCreatedAt(LocalDateTime.now());
 
             billPaymentRepository.save(payment);
-            log.info("Bill payment record saved with status PENDING. Ref: {}", reference);
+
+            tx = Transaction.builder()
+                    .reference(reference)
+                    .description("Bill payment: " + payload.get("packageSlug"))
+                    .amount(amount)
+                    .serviceFee(BigDecimal.ZERO)
+                    .type(TransactionType.DEBIT)
+                    .paymentType(payload.get("packageSlug").toString())
+                    .paymentMethod("WALLET")
+                    .status(TransactionStatus.PENDING)
+                    .provider("CORALPAY")
+                    .user(user)
+                    .metadata(objectMapper.writeValueAsString(payload))
+                    .createdAt(LocalDateTime.now())
+                    .timestamp(LocalDateTime.now())
+                    .build();
+
+            transactionRepository.saveAndFlush(tx);
 
             payload.put("paymentReference", reference);
             payload.put("channel", "WEB");
 
-            log.info("Calling CoralPay API with payload: {}", payload);
+            Map<String, Object> response =
+                    (Map<String, Object>) coralPayService.processPayment(payload);
 
-            // 🔹 Call CoralPay
-            Map<String, Object> response = (Map<String, Object>) coralPayService.processPayment(payload);
-
-            log.info("CoralPay response received for ref {}: {}", reference, response);
-
-            // 🔹 Save full CoralPay response into BillPayment
-            Map<String, Object> responseData = (Map<String, Object>) response.get("responseData");
+            Map<String, Object> responseData =
+                    (Map<String, Object>) response.get("responseData");
 
             payment.setStatus("SUCCESS");
             payment.setTransactionId(responseData.get("transactionId") != null
-                    ? responseData.get("transactionId").toString() : null);
+                    ? responseData.get("transactionId").toString()
+                    : null);
             payment.setPaymentReference(responseData.get("paymentReference") != null
-                    ? responseData.get("paymentReference").toString() : reference);
+                    ? responseData.get("paymentReference").toString()
+                    : reference);
             payment.setPackageName(responseData.get("packageName") != null
-                    ? responseData.get("packageName").toString() : null);
+                    ? responseData.get("packageName").toString()
+                    : null);
             payment.setWalletBalance(responseData.get("walletBalance") != null
-                    ? new BigDecimal(responseData.get("walletBalance").toString()) : null);
+                    ? new BigDecimal(responseData.get("walletBalance").toString())
+                    : null);
             payment.setNarration(responseData.get("narration") != null
-                    ? responseData.get("narration").toString() : null);
+                    ? responseData.get("narration").toString()
+                    : null);
             payment.setConvenienceFee(responseData.get("convenienceFee") != null
-                    ? new BigDecimal(responseData.get("convenienceFee").toString()) : null);
+                    ? new BigDecimal(responseData.get("convenienceFee").toString())
+                    : BigDecimal.ZERO);
             payment.setCustomerMessage(responseData.get("customerMessage") != null
-                    ? responseData.get("customerMessage").toString() : null);
+                    ? responseData.get("customerMessage").toString()
+                    : null);
 
-            // Save token info as JSON string (optional: create a separate Token entity)
             if (responseData.get("tokenData") != null) {
-                payment.setTokenData(new ObjectMapper().writeValueAsString(responseData.get("tokenData")));
+                payment.setTokenData(
+                        objectMapper.writeValueAsString(responseData.get("tokenData"))
+                );
             }
 
             billPaymentRepository.save(payment);
-            log.info("Payment SUCCESS for reference {} saved with full response", reference);
 
-            // ✅ Apply cashback/referral reward after successful vend
+            Map<String, Object> txMetadata = new java.util.HashMap<>();
+            txMetadata.put("originalPayload", payload);
+            txMetadata.put("providerResponse", response);
+            txMetadata.put("responseData", responseData);
+            txMetadata.put("serviceFee", payment.getConvenienceFee());
+            txMetadata.put("billAmount", amount);
+            txMetadata.put("customerId", payload.get("customerId"));
+            txMetadata.put("packageSlug", payload.get("packageSlug"));
+            txMetadata.put("paymentReference", reference);
+
+            if (responseData.get("tokenData") != null) {
+                txMetadata.put("tokenData", responseData.get("tokenData"));
+            }
+
+            tx.setStatus(TransactionStatus.SUCCESS);
+            tx.setDescription(
+                    responseData.get("packageName") != null
+                            ? responseData.get("packageName").toString()
+                            : "Bill payment: " + payload.get("packageSlug")
+            );
+            tx.setProviderReference(responseData.get("transactionId") != null
+                    ? responseData.get("transactionId").toString()
+                    : null);
+            tx.setServiceFee(payment.getConvenienceFee() != null
+                    ? payment.getConvenienceFee()
+                    : BigDecimal.ZERO);
+            tx.setMetadata(objectMapper.writeValueAsString(txMetadata));
+            tx.setCompletedAt(LocalDateTime.now());
+            tx.setUpdatedAt(LocalDateTime.now());
+
+            transactionRepository.saveAndFlush(tx);
+
             applyReferralAndCashbackRewards(user, payment, responseData);
 
-            return response;
+            log.info("✅ Bill payment SUCCESS | ref={}", reference);
 
+            return response;
 
         } catch (Exception e) {
             log.error("❌ Bill payment failed for user {}. Error: {}", userEmail, e.getMessage(), e);
 
-            // 🔹 Attempt rollback
             try {
-                String reference = payload.getOrDefault("paymentReference", "UNKNOWN").toString();
-                Optional<BillPayment> optionalPayment = billPaymentRepository.findByReference(reference);
-                BillPayment payment = optionalPayment.orElse(null);
+                Optional<BillPayment> optionalPayment =
+                        billPaymentRepository.findByReference(reference);
 
-                if (payment != null) {
+                optionalPayment.ifPresent(payment -> {
                     payment.setStatus("FAILED");
                     billPaymentRepository.save(payment);
-                    log.info("Payment status updated to FAILED for ref {}", reference);
-                }
+                });
+
+                Optional<Transaction> optionalTx =
+                        transactionRepository.findByReference(reference);
+
+                optionalTx.ifPresent(existingTx -> {
+                    existingTx.setStatus(TransactionStatus.FAILED);
+                    existingTx.setUpdatedAt(LocalDateTime.now());
+
+                    try {
+                        Map<String, Object> failedMeta = new java.util.HashMap<>();
+                        failedMeta.put("originalPayload", payload);
+                        failedMeta.put("error", e.getMessage());
+
+                        existingTx.setMetadata(objectMapper.writeValueAsString(failedMeta));
+                    } catch (Exception ignored) {}
+
+                    transactionRepository.save(existingTx);
+                });
 
                 BigDecimal amount = new BigDecimal(payload.get("amount").toString());
+
                 User user = userRepository.findByEmail(userEmail).orElse(null);
+
                 if (user != null) {
                     walletService.creditWallet(
-                        user.getId(),
-                        amount,
-                        "Reversal",
-                        "REVERSAL"
+                            user.getId(),
+                            amount,
+                            "Reversal",
+                            "REVERSAL"
                     );
-                    log.info("Wallet reversal completed for userId {}", user.getId());
                 }
 
             } catch (Exception rollbackError) {
-                log.error("⚠️ Wallet reversal failed: {}", rollbackError.getMessage(), rollbackError);
+                log.error("⚠️ Wallet reversal/status update failed: {}", rollbackError.getMessage(), rollbackError);
             }
 
             throw new RuntimeException("Payment failed: " + e.getMessage());
         }
     }
-
 
     private void applyReferralAndCashbackRewards(
         User user,
@@ -405,6 +476,104 @@ public class BillPaymentService {
         }
 
         return false;
+    }
+
+    @Transactional
+    public int migrateExistingBillPaymentsToTransactions() {
+        List<BillPayment> billPayments = billPaymentRepository.findAll();
+
+        int created = 0;
+
+        for (BillPayment bp : billPayments) {
+            if (bp.getReference() == null || bp.getReference().isBlank()) {
+                continue;
+            }
+
+            if (transactionRepository.existsByReference(bp.getReference())) {
+                continue;
+            }
+
+            User user = userRepository.findById(bp.getUserId()).orElse(null);
+            if (user == null) {
+                log.warn("Skipping bill payment migration. User not found | billPaymentId={} userId={}",
+                        bp.getId(), bp.getUserId());
+                continue;
+            }
+
+            Map<String, Object> metadata = new HashMap<>();
+            metadata.put("migratedFromBillPayment", true);
+            metadata.put("billPaymentId", bp.getId());
+            metadata.put("customerId", bp.getCustomerId());
+            metadata.put("packageSlug", bp.getPackageSlug());
+            metadata.put("packageName", bp.getPackageName());
+            metadata.put("paymentReference", bp.getPaymentReference());
+            metadata.put("transactionId", bp.getTransactionId());
+            metadata.put("providerReference", bp.getProviderReference());
+            metadata.put("tokenData", bp.getTokenData());
+
+            TransactionStatus status = "SUCCESS".equalsIgnoreCase(bp.getStatus())
+                    ? TransactionStatus.SUCCESS
+                    : "FAILED".equalsIgnoreCase(bp.getStatus())
+                        ? TransactionStatus.FAILED
+                        : TransactionStatus.PENDING;
+
+            Transaction tx = Transaction.builder()
+                    .reference(bp.getReference())
+                    .description(
+                            bp.getPackageName() != null && !bp.getPackageName().isBlank()
+                                    ? bp.getPackageName()
+                                    : "Bill payment: " + bp.getPackageSlug()
+                    )
+                    .amount(bp.getAmount())
+                    .serviceFee(
+                            bp.getConvenienceFee() != null
+                                    ? bp.getConvenienceFee()
+                                    : BigDecimal.ZERO
+                    )
+                    .type(TransactionType.DEBIT)
+                    .paymentType(bp.getPackageSlug())
+                    .paymentMethod(
+                            bp.getChannel() != null && !bp.getChannel().isBlank()
+                                    ? bp.getChannel()
+                                    : "WALLET"
+                    )
+                    .status(status)
+                    .provider(
+                            bp.getProvider() != null && !bp.getProvider().isBlank()
+                                    ? bp.getProvider()
+                                    : "CORALPAY"
+                    )
+                    .providerReference(
+                            bp.getProviderReference() != null
+                                    ? bp.getProviderReference()
+                                    : bp.getTransactionId()
+                    )
+                    .user(user)
+                    .metadata(writeJson(metadata))
+                    .createdAt(bp.getCreatedAt() != null ? bp.getCreatedAt() : LocalDateTime.now())
+                    .timestamp(bp.getCreatedAt() != null ? bp.getCreatedAt() : LocalDateTime.now())
+                    .completedAt(
+                            "SUCCESS".equalsIgnoreCase(bp.getStatus())
+                                    ? bp.getCreatedAt()
+                                    : null
+                    )
+                    .build();
+
+            transactionRepository.save(tx);
+            created++;
+        }
+
+        log.info("✅ BillPayment migration completed. Created {} transaction records", created);
+
+        return created;
+    }
+
+    private String writeJson(Map<String, Object> value) {
+        try {
+            return new ObjectMapper().writeValueAsString(value);
+        } catch (Exception e) {
+            return "{}";
+        }
     }
 
 

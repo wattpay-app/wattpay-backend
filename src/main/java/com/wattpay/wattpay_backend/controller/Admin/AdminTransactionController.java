@@ -27,7 +27,7 @@ public class AdminTransactionController {
     }
 
     @GetMapping("/stats")
-    public ResponseEntity<List<TransactionWidget>> getTransactionStats() {
-    return ResponseEntity.ok(adminTransactionService.getTransactionStatistics());
-}
+        public ResponseEntity<List<TransactionWidget>> getTransactionStats() {
+        return ResponseEntity.ok(adminTransactionService.getTransactionStatistics());
+    }
 }

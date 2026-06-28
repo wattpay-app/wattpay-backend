@@ -25,5 +25,10 @@ public class AppVersion {
     @Column(length = 1000)
     private String message;
 
+    private String androidUpdateUrl;
+    private String iosUpdateUrl;
+    private String fallbackUpdateUrl;
+
     private Boolean active;
+
 }

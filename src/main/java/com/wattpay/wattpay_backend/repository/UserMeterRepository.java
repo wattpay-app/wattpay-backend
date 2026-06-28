@@ -12,4 +12,14 @@ public interface UserMeterRepository extends JpaRepository<UserMeter, Long> {
     List<UserMeter> findByUser(User user);
 
     Optional<UserMeter> findByIdAndUser(Long id, User user);
+
+    Optional<UserMeter> findFirstByUserAndMeterNumberOrderByIdDesc(
+            User user,
+            String meterNumber
+    );
+
+    Optional<UserMeter> findFirstByUserAndAccountNumberOrderByIdDesc(
+            User user,
+            String accountNumber
+    );
 }

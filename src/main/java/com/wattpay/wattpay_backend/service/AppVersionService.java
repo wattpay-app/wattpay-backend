@@ -17,10 +17,13 @@ public class AppVersionService {
                 .orElseThrow(() -> new RuntimeException("No active app version configured"));
 
         return new VersionResponse(
-                version.getLatestVersion(),
-                Boolean.TRUE.equals(version.getForceUpdate()),
-                version.getTitle(),
-                version.getMessage()
+            version.getLatestVersion(),
+            Boolean.TRUE.equals(version.getForceUpdate()),
+            version.getTitle(),
+            version.getMessage(),
+            version.getAndroidUpdateUrl(),
+            version.getIosUpdateUrl(),
+            version.getFallbackUpdateUrl()
         );
     }
 }

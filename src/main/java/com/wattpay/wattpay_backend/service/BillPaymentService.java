@@ -17,6 +17,7 @@ import com.wattpay.wattpay_backend.model.BillPayment;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.repository.BillPaymentRepository;
 import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
+import com.wattpay.wattpay_backend.repository.UserMeterRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,9 @@ import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
+
+import com.wattpay.wattpay_backend.model.UserMeter;
+import com.wattpay.wattpay_backend.repository.UserMeterRepository;
 
 @Slf4j
 @Service
@@ -41,6 +45,7 @@ public class BillPaymentService {
     private final FirebaseNotificationService firebaseNotificationService;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
     private final TransactionRepository transactionRepository;
+    private final UserMeterRepository userMeterRepository;
 
     @Transactional
     public Object vendBill(String userEmail, Map<String, Object> payload) {
@@ -151,6 +156,31 @@ public class BillPaymentService {
 
             if (responseData.get("tokenData") != null) {
                 txMetadata.put("tokenData", responseData.get("tokenData"));
+
+                String customerId = payload.get("customerId") != null
+                        ? payload.get("customerId").toString()
+                        : null;
+
+                if (customerId != null && !customerId.isBlank()) {
+                    Optional<UserMeter> meterOpt = userMeterRepository
+                            .findFirstByUserAndMeterNumberOrderByIdDesc(user, customerId);
+
+                    if (meterOpt.isEmpty()) {
+                        meterOpt = userMeterRepository
+                                .findFirstByUserAndAccountNumberOrderByIdDesc(user, customerId);
+                    }
+
+                    meterOpt.ifPresent(meter -> {
+                        txMetadata.put("meterName", meter.getMeterName());
+                        txMetadata.put("meterAddress", meter.getMeterAddress());
+                        txMetadata.put("billerCode", meter.getBillerCode());
+                        txMetadata.put("itemName", meter.getItemName());
+                        txMetadata.put("meterNumber", meter.getMeterNumber());
+                        txMetadata.put("meterType", meter.getMeterType());
+                        txMetadata.put("billerName", meter.getBillerName());
+                        txMetadata.put("itemCode", meter.getItemCode());
+                    });
+                }
             }
 
             tx.setStatus(TransactionStatus.SUCCESS);

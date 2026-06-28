@@ -5,25 +5,33 @@ public class VersionResponse {
     private boolean forceUpdate;
     private String title;
     private String message;
+    private String androidUpdateUrl;
+    private String iosUpdateUrl;
+    private String fallbackUpdateUrl;
 
-    // Constructor
-    public VersionResponse(String latestVersion, boolean forceUpdate, String title, String message) {
+    public VersionResponse(
+            String latestVersion,
+            boolean forceUpdate,
+            String title,
+            String message,
+            String androidUpdateUrl,
+            String iosUpdateUrl,
+            String fallbackUpdateUrl
+    ) {
         this.latestVersion = latestVersion;
         this.forceUpdate = forceUpdate;
         this.title = title;
         this.message = message;
+        this.androidUpdateUrl = androidUpdateUrl;
+        this.iosUpdateUrl = iosUpdateUrl;
+        this.fallbackUpdateUrl = fallbackUpdateUrl;
     }
 
-    // Getters and Setters
     public String getLatestVersion() { return latestVersion; }
-    public void setLatestVersion(String latestVersion) { this.latestVersion = latestVersion; }
-
     public boolean isForceUpdate() { return forceUpdate; }
-    public void setForceUpdate(boolean forceUpdate) { this.forceUpdate = forceUpdate; }
-
     public String getTitle() { return title; }
-    public void setTitle(String title) { this.title = title; }
-
     public String getMessage() { return message; }
-    public void setMessage(String message) { this.message = message; }
+    public String getAndroidUpdateUrl() { return androidUpdateUrl; }
+    public String getIosUpdateUrl() { return iosUpdateUrl; }
+    public String getFallbackUpdateUrl() { return fallbackUpdateUrl; }
 }

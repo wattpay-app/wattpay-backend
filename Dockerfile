@@ -25,7 +25,7 @@ VOLUME /tmp
 
 COPY --from=build /app/target/*.jar app.jar
 
-EXPOSE 9011
+EXPOSE 9013
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 
 

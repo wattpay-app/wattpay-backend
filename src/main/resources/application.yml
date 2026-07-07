@@ -1,12 +1,12 @@
 server:
-  # port: 9011
+  port: 9013
   # SSL CONFIG
-  port: 9011
-  ssl:
-    key-store: classpath:keystore.p12
-    key-store-password: ${SSL_KEYSTORE_PASSWORD}
-    keyStoreType: PKCS12
-    key-alias: tomcat
+  # port: 9011
+  # ssl:
+  #   key-store: classpath:keystore.p12
+  #   key-store-password: ${SSL_KEYSTORE_PASSWORD}
+  #   keyStoreType: PKCS12
+  #   key-alias: tomcat
 
 
 

@@ -40,7 +40,7 @@ public class AdminAccountController {
             Authentication authentication
     ) {
         return ResponseEntity.ok(
-                adminAccountService.updateUserStatus(userId, request.isEnabled())
+                adminAccountService.updateUserStatus(userId, request.isEnabled(), authentication.getName())
         );
     }
 }

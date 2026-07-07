@@ -88,8 +88,8 @@ providus:
 flutterwave:
   public: ${FLW_PUBLIC_KEY}
   secret: ${FLW_SECRET_KEY}
-  redirect-url: https://e-citizen.ng:9011/api/transactions/callback
-  bill-redirect-url: https://e-citizen.ng:9011/api/transactions/bill-callback
+  redirect-url: https://backend.wattpay.com.ng/api/transactions/callback
+  bill-redirect-url: https://backend.wattpay.com.ng/api/transactions/bill-callback
   base-url: https://developersandbox-api.flutterwave.com
   client-id: ${FLW_CLIENT_ID}
   client-secret: ${FLW_CLIENT_SECRET}

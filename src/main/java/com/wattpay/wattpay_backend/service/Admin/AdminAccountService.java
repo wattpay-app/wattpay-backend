@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminAccountService {
 
     private final UserRepository userRepo;
+    private final AdminAuditLogService auditLogService;
 
     public AdminUserDto getMe(String email) {
 
@@ -77,7 +78,7 @@ public class AdminAccountService {
 
 
     @Transactional
-    public UserStatusResponse updateUserStatus(Long userId, boolean enabled) {
+    public UserStatusResponse updateUserStatus(Long userId, boolean enabled, String actorEmail) {
 
         User user = userRepo.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
@@ -95,6 +96,14 @@ public class AdminAccountService {
 
         user.setEnabled(enabled);
         userRepo.save(user);
+        auditLogService.record(
+                actorEmail,
+                enabled ? "USER_ENABLED" : "USER_DISABLED",
+                "USER",
+                user.getId().toString(),
+                enabled ? "Enabled customer account " + user.getEmail() : "Disabled customer account " + user.getEmail(),
+                "{\"enabled\":" + enabled + "}"
+        );
 
         return new UserStatusResponse(
                 user.getId(),

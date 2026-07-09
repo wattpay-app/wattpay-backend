@@ -6,8 +6,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.model.WalletTransaction;
+import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
+import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
+import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
@@ -26,6 +30,7 @@ public class WalletService {
 
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository walletTransactionRepository;
+    private final TransactionRepository transactionRepository;
     private final UserRepository userRepository;
     private final RiskService riskService;
     private final KycLimitValidationService kycLimitValidationService;
@@ -111,6 +116,8 @@ public class WalletService {
 
         walletTransactionRepository.save(tx);
 
+        createRewardTransactionIfNeeded(user, amount, description, type);
+
         if (type != null
                 && !type.equalsIgnoreCase("CASHBACK")
                 && !type.equalsIgnoreCase("REFERRAL")
@@ -132,6 +139,37 @@ public class WalletService {
 
         log.info("💰 Wallet credit | user={} amount={} type={} oldBalance={} newBalance={}",
                 user.getEmail(), amount, type, oldBalance, newBalance);
+    }
+
+    private void createRewardTransactionIfNeeded(
+        User user,
+        BigDecimal amount,
+        String description,
+        String type
+    ) {
+        if (type == null ||
+                (!type.equalsIgnoreCase("CASHBACK") &&
+                        !type.equalsIgnoreCase("REFERRAL"))) {
+            return;
+        }
+
+        Transaction rewardTransaction = Transaction.builder()
+                .reference(type.toUpperCase() + "-" + System.currentTimeMillis())
+                .description(description != null ? description : type)
+                .amount(amount)
+                .serviceFee(BigDecimal.ZERO)
+                .type(TransactionType.CREDIT)
+                .paymentType(type.toUpperCase())
+                .paymentMethod("WALLET")
+                .status(TransactionStatus.SUCCESS)
+                .provider("WATTPAY")
+                .user(user)
+                .createdAt(java.time.LocalDateTime.now())
+                .timestamp(java.time.LocalDateTime.now())
+                .completedAt(java.time.LocalDateTime.now())
+                .build();
+
+        transactionRepository.save(rewardTransaction);
     }
 
 

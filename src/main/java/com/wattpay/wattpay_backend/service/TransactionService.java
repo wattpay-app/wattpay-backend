@@ -497,20 +497,25 @@ public class TransactionService {
             }
 
             String key = bankCode + ":" + accountNumber;
+            String accountName = firstText(
+                    metadata.get("accountName"),
+                    metadata.get("recipientName"),
+                    metadata.get("receiverName"),
+                    recipientNameFromDescription(payout.getDescription())
+            );
+            String bankName = firstText(
+                    bank.get("name"),
+                    metadata.get("bankName"),
+                    nestedText(metadata, "fwPayoutResponse", "recipient", "bank", "name")
+            );
+
             uniqueRecipients.putIfAbsent(
                     key,
                     new RecentPayoutRecipientResponse(
                             accountNumber,
-                            firstText(
-                                    metadata.get("accountName"),
-                                    metadata.get("recipientName"),
-                                    metadata.get("receiverName")
-                            ),
+                            accountName,
                             bankCode,
-                            firstText(
-                                    bank.get("name"),
-                                    metadata.get("bankName")
-                            ),
+                            bankName,
                             payout.getCreatedAt()
                     )
             );
@@ -521,6 +526,34 @@ public class TransactionService {
         }
 
         return List.copyOf(uniqueRecipients.values());
+    }
+
+    private String recipientNameFromDescription(String description) {
+        String text = firstText(description);
+        if (text == null) {
+            return null;
+        }
+
+        text = text.replaceFirst("(?i)^transfer\\s+to\\s+", "").trim();
+
+        if (text.contains(" - ")) {
+            String name = text.split(" - ", 2)[0].trim();
+            return name.matches(".*[A-Za-z].*") ? name : null;
+        }
+
+        return text.matches(".*[A-Za-z].*") && !text.matches("^\\d+$") ? text : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String nestedText(Map<String, Object> source, String... path) {
+        Object current = source;
+        for (String segment : path) {
+            if (!(current instanceof Map<?, ?> map)) {
+                return null;
+            }
+            current = ((Map<String, Object>) map).get(segment);
+        }
+        return firstText(current);
     }
 
     private Map<String, Object> parseMetadata(String metadata) {

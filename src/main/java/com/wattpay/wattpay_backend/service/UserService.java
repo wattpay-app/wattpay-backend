@@ -15,6 +15,7 @@ import com.wattpay.wattpay_backend.repository.TransactionRepository;
 import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.repository.WalletRepository;
+import com.wattpay.wattpay_backend.repository.BillPaymentRepository;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,6 +44,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final WalletRepository walletRepository;
     private final UserDeviceTokenRepository userDeviceTokenRepository;
+    private final BillPaymentRepository billPaymentRepository;
 
 
     // ✅ Inject upload directory path from application.yml
@@ -271,11 +273,33 @@ public class UserService {
         User user = getUserByEmail(email);
 
         Long totalReferrals = userRepository.countByReferredBy(user);
+        Long qualifiedReferrals = userRepository.findByReferredBy(user)
+                .stream()
+                .filter(referredUser ->
+                        billPaymentRepository.existsByUserIdAndStatus(
+                                referredUser.getId(),
+                                "SUCCESS"
+                        )
+                )
+                .count();
+        Integer milestonesPaid = user.getReferralMilestonesPaid() == null
+                ? 0
+                : user.getReferralMilestonesPaid();
+        int progressInCurrentMilestone = (int) (qualifiedReferrals % 5);
+        int nextMilestoneRemaining = progressInCurrentMilestone == 0 && qualifiedReferrals > 0
+                ? 5
+                : 5 - progressInCurrentMilestone;
 
         return ReferralProfileDTO.builder()
                 .referralCode(user.getReferralCode())
-                .referralRewardBalance(user.getReferralRewardBalance())
+                .referralRewardBalance(user.getReferralRewardBalance() != null
+                        ? user.getReferralRewardBalance()
+                        : BigDecimal.ZERO)
                 .totalReferrals(totalReferrals)
+                .qualifiedReferrals(qualifiedReferrals)
+                .referralMilestonesPaid(milestonesPaid)
+                .nextMilestoneRemaining(nextMilestoneRemaining)
+                .nextMilestoneReward(BigDecimal.valueOf(1000L))
                 .build();
     }
 

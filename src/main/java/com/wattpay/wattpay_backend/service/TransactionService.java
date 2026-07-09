@@ -1322,6 +1322,13 @@ public class TransactionService {
             metadata.put("fwPayoutId", fwResponse.get("id"));
             metadata.put("destinationAccount", request.getAccountNumber());
             metadata.put("bankCode", request.getBankCode());
+            metadata.put("accountNumber", request.getAccountNumber());
+
+            String requestAccountName = firstText(
+                    metadata.get("accountName"),
+                    metadata.get("recipientName"),
+                    metadata.get("receiverName")
+            );
 
             // ----------------------------------------------------------
             // 7. EXTRACT RECIPIENT NAME FROM FW RESPONSE
@@ -1342,14 +1349,17 @@ public class TransactionService {
             if (!receiverName.isBlank()) {
                 metadata.putIfAbsent("accountName", receiverName);
                 metadata.put("recipientName", receiverName);
+            } else if (requestAccountName != null) {
+                metadata.put("recipientName", requestAccountName);
             }
 
             tx.setMetadata(mapper.writeValueAsString(metadata));
             tx.setProviderReference((String) fwResponse.get("id"));
             tx.setStatus(TransactionStatus.PENDING);
             tx.setUpdatedAt(LocalDateTime.now());
-            tx.setDescription(!receiverName.isBlank()
-                    ? receiverName + " - " + request.getAccountNumber()
+            String displayName = !receiverName.isBlank() ? receiverName : requestAccountName;
+            tx.setDescription(displayName != null
+                    ? displayName + " - " + request.getAccountNumber()
                     : "Transfer to " + request.getAccountNumber());
 
             transactionRepository.saveAndFlush(tx);
@@ -1362,7 +1372,7 @@ public class TransactionService {
             return new OutflowTransactionResponse(
                     "PAYOUT_PENDING",
                     reference,
-                    receiverName,
+                    displayName != null ? displayName : "",
                     tx   // ← full transaction object
             );
 

@@ -1,0 +1,172 @@
+package com.wattpay.wattpay_backend.service;
+
+import java.math.BigDecimal;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.model.Wallet;
+import com.wattpay.wattpay_backend.model.WalletTransaction;
+import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
+import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.repository.WalletRepository;
+import com.wattpay.wattpay_backend.repository.WalletTransactionRepository;
+
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class WalletService {
+
+    private final WalletRepository walletRepository;
+    private final WalletTransactionRepository walletTransactionRepository;
+    private final UserRepository userRepository;
+    private final RiskService riskService;
+    private final KycLimitValidationService kycLimitValidationService;
+
+    private final FirebaseNotificationService firebaseNotificationService;
+    private final EmailNotificationService emailNotificationService;
+    private final UserDeviceTokenRepository userDeviceTokenRepository;
+
+    @Transactional
+    public void debitWallet(Long userId, BigDecimal amount, String description) {
+
+        Wallet wallet = walletRepository.findByUserIdForUpdate(userId);
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        // 🔴 PND BLOCK
+        if (user.isPndEnabled()) {
+            throw new RuntimeException(
+                    user.getPndReason() != null
+                            ? user.getPndReason()
+                            : "Account is temporarily restricted. Please contact support."
+            );
+        }
+
+        if (wallet.getBalance().compareTo(amount) < 0) {
+            throw new RuntimeException("Insufficient balance");
+        }
+
+        kycLimitValidationService.validateDailyOutflow(user, amount);
+
+        BigDecimal newBalance = wallet.getBalance().subtract(amount);
+        wallet.setBalance(newBalance);
+        walletRepository.save(wallet);
+
+        try {
+            emailNotificationService.sendWalletDebitEmail(
+                    user,
+                    amount,
+                    newBalance,
+                    description
+            );
+        } catch (Exception e) {
+            log.error("❌ Debit email notification failed | userId={}", userId, e);
+        }
+
+        // ✅ WALLET TRANSACTION
+        WalletTransaction tx = new WalletTransaction();
+        tx.setUserId(userId);
+        tx.setAmount(amount);
+        tx.setBalance(newBalance);
+        tx.setType("DEBIT");
+        tx.setReference("DEBIT-" + System.currentTimeMillis());
+        tx.setStatus("SUCCESS");
+
+        walletTransactionRepository.save(tx);
+        
+
+        log.info("💸 Wallet debit | user={} amount={}", user.getEmail(), amount);
+    }
+
+    @Transactional
+    public void creditWallet(Long userId, BigDecimal amount, String description, String type) {
+
+        Wallet wallet = walletRepository.findByUserIdForUpdate(userId);
+
+        BigDecimal oldBalance = wallet.getBalance();
+        BigDecimal newBalance = oldBalance.add(amount);
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        wallet.setBalance(newBalance);
+        walletRepository.save(wallet);
+
+        WalletTransaction tx = new WalletTransaction();
+        tx.setUserId(userId);
+        tx.setAmount(amount);
+        tx.setBalance(newBalance);
+        tx.setType(type != null ? type : "CREDIT");
+        tx.setReference((type != null ? type : "CREDIT") + "-" + System.currentTimeMillis());
+        tx.setStatus("SUCCESS");
+
+        walletTransactionRepository.save(tx);
+
+        if (type != null
+                && !type.equalsIgnoreCase("CASHBACK")
+                && !type.equalsIgnoreCase("REFERRAL")
+                && !type.equalsIgnoreCase("REVERSAL")) {
+
+            riskService.evaluateInflow(user, amount, type);
+        }
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendCreditNotificationsAfterCommit(user, amount, newBalance, type);
+                }
+            });
+        } else {
+            sendCreditNotificationsAfterCommit(user, amount, newBalance, type);
+        }
+
+        log.info("💰 Wallet credit | user={} amount={} type={} oldBalance={} newBalance={}",
+                user.getEmail(), amount, type, oldBalance, newBalance);
+    }
+
+
+    private void sendCreditNotificationsAfterCommit(
+        User user,
+        BigDecimal amount,
+        BigDecimal newBalance,
+        String type
+    ) {
+        try {
+            if ("TOPUP".equalsIgnoreCase(type)) {
+                var devices = userDeviceTokenRepository.findAllByUser(user);
+
+                firebaseNotificationService.sendCreditNotification(
+                        devices,
+                        amount.toPlainString(),
+                        newBalance.toPlainString()
+                );
+            }
+        } catch (Exception e) {
+            log.error("❌ Credit push notification failed | userId={}", user.getId(), e);
+        }
+
+        try {
+            emailNotificationService.sendWalletCreditEmail(
+                    user,
+                    amount,
+                    newBalance,
+                    type
+            );
+        } catch (Exception e) {
+            log.error("❌ Credit email notification failed | userId={}", user.getId(), e);
+        }
+    }
+
+
+
+}

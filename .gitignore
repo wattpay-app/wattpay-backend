@@ -31,3 +31,13 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Environment Variables
+.env
+.env.*
+*.env
+
+# 🔥 Firebase secrets
+firebase/
+firebase/*.json
+**/wattpay-d8a85-firebase-adminsdk-fbsvc-04a6b2a5f0.json

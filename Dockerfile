@@ -1,69 +1,122 @@
-# # Use official OpenJDK image
-# FROM eclipse-temurin:17-jdk AS build
-# WORKDIR /app
-
-# # Copy Maven wrapper and pom.xml first for dependency caching
-# COPY mvnw .
-# COPY .mvn .mvn
-# COPY pom.xml .
-
-# RUN ./mvnw dependency:go-offline -B
-
-# # Copy source code and build
-# COPY src src
-# RUN ./mvnw clean package -DskipTests
-
-# # Stage 2: Run the app
-# FROM eclipse-temurin:17-jdk
-# VOLUME /tmp
-# WORKDIR /app
-
-# # Copy the JAR from the build stage
-# COPY --from=build /app/target/*.jar app.jar
-
-# # Expose backend port
-# EXPOSE 9011
-
-# # Run Spring Boot
-# ENTRYPOINT ["java","-jar","/app/app.jar"]
-
-
 # ======================================================
-# Stage 1 — Build stage (faster incremental builds)
+# Stage 1 — Build stage
 # ======================================================
 FROM eclipse-temurin:17-jdk AS build
 WORKDIR /app
 
-# Copy Maven wrapper and configuration first (for dependency caching)
-COPY mvnw .
-COPY .mvn .mvn
+# Copy Maven settings (mirror)
+COPY .mvn/settings.xml /root/.m2/settings.xml
+
+# Copy POM and project files
 COPY pom.xml .
-
-# Give execute permission to mvnw (needed on Linux containers)
-RUN chmod +x mvnw
-
-# Pre-download dependencies (cached unless pom.xml changes)
-RUN ./mvnw dependency:go-offline -B
-
-# Copy source last to avoid invalidating dependency cache
 COPY src src
 
-# Build the app (skip tests for faster builds)
-RUN ./mvnw clean package -DskipTests
+# Build using system Maven (NOT mvnw)
+RUN apt-get update && \
+    apt-get install -y maven && \
+    mvn -B clean package -DskipTests
 
 # ======================================================
-# Stage 2 — Runtime stage (lightweight image)
+# Stage 2 — Runtime stage
 # ======================================================
 FROM eclipse-temurin:17-jdk-jammy
-
 WORKDIR /app
 VOLUME /tmp
 
-# Copy built JAR from build stage
 COPY --from=build /app/target/*.jar app.jar
 
-# Expose backend port
-EXPOSE 9011
-
-# Start Spring Boot app
+EXPOSE 9013
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+
+
+
+
+
+
+
+
+# # ======================================================
+# # Stage 1 — Build stage
+# # ======================================================
+# FROM eclipse-temurin:17-jdk AS build
+# WORKDIR /app
+
+# # Install Maven only once
+# RUN apt-get update && apt-get install -y maven
+
+# # Copy only pom.xml first to leverage Docker cache
+# COPY pom.xml .
+# COPY .mvn .mvn
+# COPY mvnw mvnw
+
+# # Pre-download dependencies (cached unless pom.xml changes)
+# RUN ./mvnw dependency:go-offline
+
+# # Copy full project
+# COPY src src
+
+# # Build app
+# RUN ./mvnw -B clean package -DskipTests
+
+# # ======================================================
+# # Stage 2 — Runtime stage
+# # ======================================================
+# FROM eclipse-temurin:17-jdk-jammy
+# WORKDIR /app
+# VOLUME /tmp
+
+# COPY --from=build /app/target/*.jar app.jar
+
+# EXPOSE 9011
+# ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+
+
+# # ======================================================
+# # Stage 1 — Dependency caching (this layer almost never rebuilds
+# # ======================================================
+# FROM eclipse-temurin:17-jdk-jammy AS deps
+
+# WORKDIR /app
+
+# # Install Maven once (cached)
+# RUN apt-get update && \
+#     apt-get install -y maven && \
+#     rm -rf /var/lib/apt/lists/*
+
+# # Copy only dependency-related files first
+# COPY pom.xml .
+# COPY .mvn .mvn
+# COPY mvnw .
+# COPY mvnw.cmd .
+
+# # Download dependencies (this layer is cached unless pom.xml or .mvn/ changes)
+# RUN ./mvnw -B dependency:go-offline -DskipTests
+
+# # ======================================================
+# # Stage 2 — Build stage (only runs when source or pom changes)
+# # ======================================================
+# FROM deps AS build
+
+# # Now copy source code
+# COPY src ./src
+
+# # Build the JAR (skip tests for faster CI/CD)
+# RUN ./mvnw -B clean package -DskipTests
+
+# # ======================================================
+# # Stage 3 — Final runtime image (super small & fast)
+# # ======================================================
+# FROM eclipse-temurin:17-jdk-jammy
+
+# WORKDIR /app
+# VOLUME /tmp
+
+# # Copy only the built JAR from the previous stage
+# COPY --from=build /app/target/*.jar app.jar
+
+# EXPOSE 9011
+
+# # Optional: smaller memory footprint
+# ENV JAVA_OPTS="-Xmx512m -Xms256m"
+
+# ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]

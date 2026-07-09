@@ -2,14 +2,21 @@ package com.wattpay.wattpay_backend.service;
 
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.requests.ChangePasswordRequest;
-import com.wattpay.wattpay_backend.dto.requests.ProfilePhotoUpdateRequest;
+import com.wattpay.wattpay_backend.dto.requests.UpdateFcmTokenRequest;
 import com.wattpay.wattpay_backend.dto.requests.UserProfileUpdateRequest;
+import com.wattpay.wattpay_backend.dto.responses.ReferralProfileDTO;
 import com.wattpay.wattpay_backend.dto.responses.TransactionDTO;
 import com.wattpay.wattpay_backend.dto.responses.UserProfileDTO;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
+import com.wattpay.wattpay_backend.model.UserDeviceToken;
+import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.repository.TransactionRepository;
+import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 import com.wattpay.wattpay_backend.repository.UserRepository;
+import com.wattpay.wattpay_backend.repository.WalletRepository;
+import com.wattpay.wattpay_backend.repository.BillPaymentRepository;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -23,8 +30,10 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -33,6 +42,10 @@ public class UserService {
     private final UserRepository userRepository;
     private final TransactionRepository transactionRepository;
     private final PasswordEncoder passwordEncoder;
+    private final WalletRepository walletRepository;
+    private final UserDeviceTokenRepository userDeviceTokenRepository;
+    private final BillPaymentRepository billPaymentRepository;
+
 
     // ✅ Inject upload directory path from application.yml
     @Value("${file.upload-dir}")
@@ -46,20 +59,36 @@ public class UserService {
     // ✅ Convert to DTO
     public UserProfileDTO getUserProfileDTO(String email) {
         User user = getUserByEmail(email);
+
+        // fetch wallet (may return empty)
+        Optional<Wallet> walletOpt = walletRepository.findByUserId(user.getId());
+        Wallet wallet = walletOpt.orElse(null); // unwrap or null if not present
+
         return UserProfileDTO.builder()
+                .id(user.getId())
                 .fullName(user.getFullName())
                 .email(user.getEmail())
                 .phone(user.getPhone())
                 .profileImageUrl(user.getProfileImageUrl())
-                .walletBalance(user.getWalletBalance())
-                .transactions(
-                        user.getTransactions() == null ? null :
-                                user.getTransactions().stream()
-                                        .map(this::toTransactionDTO)
-                                        .collect(Collectors.toList())
-                )
+                .walletBalance(wallet.getBalance())
+                .fwCustomerId(user.getFwCustomerId())
+                .isVerified(user.isVerified())
+                .hasVirtualAccount(user.isHasVirtualAccount())
+                .bvn(user.getBvn())
+                .createdAt(user.getCreatedAt() != null ? user.getCreatedAt().toString() : null)
+
+                // ✅ Wallet fields (safely handle null)
+                .walletAccountNumber(wallet != null ? wallet.getAccountNumber() : null)
+                .walletAccountBank(wallet != null ? wallet.getAccountBankName() : null)
+
+                .pndEnabled(user.isPndEnabled())
+                .pndReason(user.getPndReason())
+                .riskLevel(user.getRiskLevel())
+
+                .hasTransactionPin(user.getTransactionPin() != null && !user.getTransactionPin().isEmpty())
                 .build();
     }
+
 
     private TransactionDTO toTransactionDTO(Transaction tx) {
         return TransactionDTO.builder()
@@ -83,6 +112,10 @@ public class UserService {
             user.setPhone(request.getPhone());
         }
 
+         if (request.getBvn() != null && !request.getBvn().isEmpty()) {
+            user.setBvn(request.getBvn());
+        }
+
         return userRepository.save(user);
     }
 
@@ -100,13 +133,25 @@ public class UserService {
         }
 
         // apply balance change
+        // if (txType == TransactionType.CREDIT) {
+        //     user.setWalletBalance(user.getWalletBalance().add(amount));
+        // } else if (txType == TransactionType.DEBIT) {
+        //     if (user.getWalletBalance().compareTo(amount) < 0) {
+        //         throw new IllegalArgumentException("Insufficient balance");
+        //     }
+        //     user.setWalletBalance(user.getWalletBalance().subtract(amount));
+        // }
+
+        Optional<Wallet> walletOpt = walletRepository.findByUserId(user.getId());
+        Wallet wallet = walletOpt.orElse(null); // unwrap or null if not present
+
         if (txType == TransactionType.CREDIT) {
-            user.setWalletBalance(user.getWalletBalance().add(amount));
+            wallet.setBalance(wallet.getBalance().add(amount));
         } else if (txType == TransactionType.DEBIT) {
-            if (user.getWalletBalance().compareTo(amount) < 0) {
+            if (wallet.getBalance().compareTo(amount) < 0) {
                 throw new IllegalArgumentException("Insufficient balance");
             }
-            user.setWalletBalance(user.getWalletBalance().subtract(amount));
+            wallet.setBalance(wallet.getBalance().subtract(amount));
         }
 
         // persist updated user
@@ -183,5 +228,93 @@ public class UserService {
         }
     }
 
+    @Transactional
+    public void saveOrUpdateFcmToken(String email, UpdateFcmTokenRequest request) {
+        User user = getUserByEmail(email);
+
+        userDeviceTokenRepository
+            .findByUserAndFcmToken(user, request.getFcmToken())
+            .ifPresentOrElse(
+                token -> {
+                    token.setLastUsedAt(LocalDateTime.now());
+                    token.setDeviceId(request.getDeviceId());
+                    token.setPlatform(request.getPlatform());
+                },
+                () -> {
+                    UserDeviceToken token = UserDeviceToken.builder()
+                            .user(user)
+                            .fcmToken(request.getFcmToken())
+                            .deviceId(request.getDeviceId())
+                            .platform(request.getPlatform())
+                            .createdAt(LocalDateTime.now())
+                            .lastUsedAt(LocalDateTime.now())
+                            .build();
+                    userDeviceTokenRepository.save(token);
+                }
+            );
+    }
+
+
+    @Transactional
+    public void removeFcmToken(String fcmToken) {
+        userDeviceTokenRepository.deleteByFcmToken(fcmToken);
+    }
+
+
+    public List<String> getUserFcmTokens(User user) {
+        return userDeviceTokenRepository.findAllByUser(user)
+                .stream()
+                .map(UserDeviceToken::getFcmToken)
+                .toList();
+    }
+
+
+    public ReferralProfileDTO getReferralProfile(String email) {
+        User user = getUserByEmail(email);
+
+        Long totalReferrals = userRepository.countByReferredBy(user);
+        Long qualifiedReferrals = userRepository.findByReferredBy(user)
+                .stream()
+                .filter(referredUser ->
+                        billPaymentRepository.existsByUserIdAndStatus(
+                                referredUser.getId(),
+                                "SUCCESS"
+                        )
+                )
+                .count();
+        Integer milestonesPaid = user.getReferralMilestonesPaid() == null
+                ? 0
+                : user.getReferralMilestonesPaid();
+        int progressInCurrentMilestone = (int) (qualifiedReferrals % 5);
+        int nextMilestoneRemaining = progressInCurrentMilestone == 0 && qualifiedReferrals > 0
+                ? 5
+                : 5 - progressInCurrentMilestone;
+
+        return ReferralProfileDTO.builder()
+                .referralCode(user.getReferralCode())
+                .referralRewardBalance(user.getReferralRewardBalance() != null
+                        ? user.getReferralRewardBalance()
+                        : BigDecimal.ZERO)
+                .totalReferrals(totalReferrals)
+                .qualifiedReferrals(qualifiedReferrals)
+                .referralMilestonesPaid(milestonesPaid)
+                .nextMilestoneRemaining(nextMilestoneRemaining)
+                .nextMilestoneReward(BigDecimal.valueOf(1000L))
+                .build();
+    }
+
+    @Transactional
+    public void applyReferralCode(User newUser, String referralCode) {
+        if (referralCode == null || referralCode.isBlank()) return;
+
+        User referrer = userRepository.findByReferralCode(referralCode.trim().toUpperCase())
+                .orElseThrow(() -> new IllegalArgumentException("Invalid referral code"));
+
+        if (newUser.getEmail().equalsIgnoreCase(referrer.getEmail())) {
+            throw new IllegalArgumentException("You cannot use your own referral code");
+        }
+
+        newUser.setReferredBy(referrer);
+    }
 
 }

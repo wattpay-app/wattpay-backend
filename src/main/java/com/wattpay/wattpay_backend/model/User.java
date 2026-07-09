@@ -7,6 +7,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
+import com.wattpay.wattpay_backend.dto.Enums.KycStatus;
+import com.wattpay.wattpay_backend.dto.Enums.KycTier;
+
 @Entity
 @Table(name = "users")
 @Getter
@@ -31,6 +34,47 @@ public class User {
     private String bvn;
     private String nin;
     private String profileImageUrl;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kyc_tier", nullable = false, columnDefinition = "varchar(20) default 'TIER_1'")
+    @Builder.Default
+    private KycTier kycTier = KycTier.TIER_1;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kyc_status", nullable = false, columnDefinition = "varchar(20) default 'PENDING'")
+    @Builder.Default
+    private KycStatus kycStatus = KycStatus.PENDING;
+
+    @Column(name = "nin_verified", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean ninVerified = false;
+
+    @Column(name = "bvn_verified", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean bvnVerified = false;
+
+    @Column(name = "address_verified", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean addressVerified = false;
+
+    @Column(name = "selfie_verified", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean selfieVerified = false;
+
+    @Column(name = "id_document_verified", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean idDocumentVerified = false;
+
+    @Column(name = "proof_of_address_verified", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean proofOfAddressVerified = false;
+
+    @Column(name = "compliance_approved", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean complianceApproved = false;
+
+    @Column(name = "tier_updated_at")
+    private LocalDateTime tierUpdatedAt;
 
     @Column(unique = true)
     private String fwCustomerId; // Flutterwave Customer ID
@@ -114,6 +158,9 @@ public class User {
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();
+        if (kycTier == null) kycTier = KycTier.TIER_1;
+        if (kycStatus == null) kycStatus = KycStatus.PENDING;
+        if (tierUpdatedAt == null) tierUpdatedAt = LocalDateTime.now();
     }
 
 }

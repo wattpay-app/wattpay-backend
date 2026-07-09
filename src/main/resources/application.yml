@@ -123,3 +123,14 @@ coralpay:
   auth: ${coralpay_auth} 
   username: ${coralpay_username} 
   password: ${coralpay_password} 
+
+# CBN-style KYC tier limits. Use null walletBalanceLimit for unlimited Tier 3 balances.
+kyc:
+  tiers:
+    limits:
+      TIER_1:
+        daily-outflow-limit: ${KYC_TIER1_DAILY_OUTFLOW:50000}
+      TIER_2:
+        daily-outflow-limit: ${KYC_TIER2_DAILY_OUTFLOW:200000}
+      TIER_3:
+        daily-outflow-limit: ${KYC_TIER3_DAILY_OUTFLOW:5000000}

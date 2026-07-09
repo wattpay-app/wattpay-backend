@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,10 +30,39 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     boolean existsByProviderReference(String providerReference);
 
+    @Query("""
+        SELECT t
+        FROM Transaction t
+        WHERE t.user = :user
+        AND t.paymentType = 'PAYOUT'
+        AND t.status IN :statuses
+        ORDER BY t.createdAt DESC
+    """)
+    List<Transaction> findRecentPayouts(
+        @Param("user") User user,
+        @Param("statuses") Collection<TransactionStatus> statuses,
+        Pageable pageable
+    );
+
     boolean existsByProviderAndProviderReferenceAndStatus(
         String provider,
         String providerReference,
         TransactionStatus status
+    );
+
+    @Query("""
+        SELECT COALESCE(SUM(t.amount + COALESCE(t.serviceFee, 0)), 0)
+        FROM Transaction t
+        WHERE t.user = :user
+        AND t.type = 'DEBIT'
+        AND t.status = 'SUCCESS'
+        AND t.createdAt >= :start
+        AND t.createdAt < :end
+    """)
+    BigDecimal sumSuccessfulDebitAmountBetween(
+        @Param("user") User user,
+        @Param("start") LocalDateTime start,
+        @Param("end") LocalDateTime end
     );
 
     Page<Transaction> findByUserAndStatusNot(

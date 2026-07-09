@@ -4,6 +4,7 @@ import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
 import com.wattpay.wattpay_backend.dto.responses.OutflowTransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.PaginatedTransactionResponse;
+import com.wattpay.wattpay_backend.dto.responses.RecentPayoutRecipientResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.model.Transaction;
 import com.wattpay.wattpay_backend.model.User;
@@ -106,6 +107,12 @@ public class TransactionController {
                 return ResponseEntity.ok(
                         transactionService.getUserStatementTransactions(email, start, end)
                 );
+        }
+
+        @GetMapping("/recent-payouts")
+        public ResponseEntity<List<RecentPayoutRecipientResponse>> getRecentPayouts(Authentication authentication) {
+                String email = authentication.getName();
+                return ResponseEntity.ok(transactionService.getRecentPayoutRecipients(email));
         }
 
         @PostMapping("/cancel")

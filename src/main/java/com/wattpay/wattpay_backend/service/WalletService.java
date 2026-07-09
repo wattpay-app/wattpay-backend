@@ -28,6 +28,7 @@ public class WalletService {
     private final WalletTransactionRepository walletTransactionRepository;
     private final UserRepository userRepository;
     private final RiskService riskService;
+    private final KycLimitValidationService kycLimitValidationService;
 
     private final FirebaseNotificationService firebaseNotificationService;
     private final EmailNotificationService emailNotificationService;
@@ -53,6 +54,8 @@ public class WalletService {
         if (wallet.getBalance().compareTo(amount) < 0) {
             throw new RuntimeException("Insufficient balance");
         }
+
+        kycLimitValidationService.validateDailyOutflow(user, amount);
 
         BigDecimal newBalance = wallet.getBalance().subtract(amount);
         wallet.setBalance(newBalance);
@@ -92,11 +95,11 @@ public class WalletService {
         BigDecimal oldBalance = wallet.getBalance();
         BigDecimal newBalance = oldBalance.add(amount);
 
-        wallet.setBalance(newBalance);
-        walletRepository.save(wallet);
-
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
+
+        wallet.setBalance(newBalance);
+        walletRepository.save(wallet);
 
         WalletTransaction tx = new WalletTransaction();
         tx.setUserId(userId);

@@ -29,13 +29,15 @@ public class UserMeterService {
                 User user = userRepository.findByEmail(email)
                         .orElseThrow(() -> new RuntimeException("User not found"));
 
+                String meterNumber = normalizeMeterNumber(request.getMeterNumber());
+
                 UserMeter meter = UserMeter.builder()
                         .billerCode(request.getBillerCode())
                         .billerName(request.getBillerName())
                         .itemCode(request.getItemCode())
                         .itemName(request.getItemName())
                         .meterName(request.getMeterName())
-                        .meterNumber(request.getMeterNumber())
+                        .meterNumber(meterNumber)
                         .meterAddress(request.getMeterAddress())
                         .meterType(request.getMeterType())
                         .accountNumber(request.getAccountNumber())
@@ -47,6 +49,19 @@ public class UserMeterService {
 
                 UserMeter saved = userMeterRepository.save(meter);
                 return toDto(saved);
+        }
+
+        private String normalizeMeterNumber(String meterNumber) {
+                if (meterNumber == null || meterNumber.isBlank()) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meter number is required");
+                }
+
+                String normalized = meterNumber.trim();
+                if (!normalized.matches("\\d{11,12}")) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meter number must be 11 or 12 digits");
+                }
+
+                return normalized;
         }
 
         public List<UserMeterDTO> getUserMeters(String email) {

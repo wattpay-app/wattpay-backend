@@ -108,6 +108,8 @@ public class AuthService {
                         .roles(new HashSet<>(Set.of(userRole)))
                         .enabled(true)
                         .isVerified(true)
+                        .kycStatus(com.wattpay.wattpay_backend.dto.Enums.KycStatus.PENDING)
+                        .kycTier(com.wattpay.wattpay_backend.dto.Enums.KycTier.TIER_1)
                         .hasVirtualAccount(false)
                         .walletBalance(BigDecimal.ZERO)
                         .build();
@@ -177,6 +179,10 @@ public class AuthService {
                 .roles(new HashSet<>(Set.of(userRole)))
                 .enabled(true)
                 .isVerified(true)
+                .bvnVerified(true)
+                .kycStatus(com.wattpay.wattpay_backend.dto.Enums.KycStatus.VERIFIED)
+                .kycTier(com.wattpay.wattpay_backend.dto.Enums.KycTier.TIER_2)
+                .tierUpdatedAt(LocalDateTime.now())
                 .hasVirtualAccount(false)
                 .walletBalance(BigDecimal.ZERO)
                 .build();
@@ -243,6 +249,10 @@ public class AuthService {
                         .roles(new HashSet<>(Set.of(userRole)))
                         .enabled(true)
                         .isVerified(true)
+                        .ninVerified(true)
+                        .kycStatus(com.wattpay.wattpay_backend.dto.Enums.KycStatus.VERIFIED)
+                        .kycTier(com.wattpay.wattpay_backend.dto.Enums.KycTier.TIER_2)
+                        .tierUpdatedAt(LocalDateTime.now())
                         .hasVirtualAccount(false)
                         .walletBalance(BigDecimal.ZERO)
                         .build();

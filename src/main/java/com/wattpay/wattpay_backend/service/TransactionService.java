@@ -9,6 +9,7 @@ import com.wattpay.wattpay_backend.dto.requests.PayoutRequest;
 import com.wattpay.wattpay_backend.dto.requests.TransactionRequest;
 import com.wattpay.wattpay_backend.dto.responses.OutflowTransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.PaginatedTransactionResponse;
+import com.wattpay.wattpay_backend.dto.responses.RecentPayoutRecipientResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionResponse;
 import com.wattpay.wattpay_backend.dto.responses.TransactionSummaryDTO;
 import com.wattpay.wattpay_backend.exception.CustomException;
@@ -46,6 +47,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +80,7 @@ public class TransactionService {
     private final UserDeviceTokenRepository userDeviceTokenRepository;
 
     private final WalletService walletService;
+    private final KycLimitValidationService kycLimitValidationService;
     
 
     @Autowired
@@ -129,6 +132,8 @@ public class TransactionService {
                     throw new CustomException("Insufficient wallet balance", HttpStatus.BAD_REQUEST);
                 }
 
+                kycLimitValidationService.validateDailyOutflow(user, totalDeduction);
+
                 BigDecimal newBalance = currentBalance.subtract(totalDeduction);
                 // user.setWalletBalance(newBalance);
 
@@ -137,7 +142,7 @@ public class TransactionService {
 
                 walletService.debitWallet(
                         user.getId(),
-                        request.getAmount(),
+                        totalDeduction,
                         "Bill Payment"
                 );
 
@@ -456,6 +461,89 @@ public class TransactionService {
                         start,
                         end
                 );
+    }
+
+    public List<RecentPayoutRecipientResponse> getRecentPayoutRecipients(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
+
+        List<Transaction> payouts = transactionRepository.findRecentPayouts(
+                user,
+                List.of(TransactionStatus.SUCCESS, TransactionStatus.PENDING),
+                PageRequest.of(0, 50)
+        );
+
+        Map<String, RecentPayoutRecipientResponse> uniqueRecipients = new LinkedHashMap<>();
+
+        for (Transaction payout : payouts) {
+            Map<String, Object> metadata = parseMetadata(payout.getMetadata());
+
+            Map<String, Object> bank = metadata.get("bank") instanceof Map<?, ?> rawBank
+                    ? new HashMap<>((Map<String, Object>) rawBank)
+                    : new HashMap<>();
+
+            String accountNumber = firstText(
+                    bank.get("account_number"),
+                    metadata.get("destinationAccount"),
+                    metadata.get("accountNumber")
+            );
+            String bankCode = firstText(
+                    bank.get("code"),
+                    metadata.get("bankCode")
+            );
+
+            if (accountNumber == null || bankCode == null) {
+                continue;
+            }
+
+            String key = bankCode + ":" + accountNumber;
+            uniqueRecipients.putIfAbsent(
+                    key,
+                    new RecentPayoutRecipientResponse(
+                            accountNumber,
+                            firstText(
+                                    metadata.get("accountName"),
+                                    metadata.get("recipientName"),
+                                    metadata.get("receiverName")
+                            ),
+                            bankCode,
+                            firstText(
+                                    bank.get("name"),
+                                    metadata.get("bankName")
+                            ),
+                            payout.getCreatedAt()
+                    )
+            );
+
+            if (uniqueRecipients.size() >= 10) {
+                break;
+            }
+        }
+
+        return List.copyOf(uniqueRecipients.values());
+    }
+
+    private Map<String, Object> parseMetadata(String metadata) {
+        if (metadata == null || metadata.isBlank()) {
+            return new HashMap<>();
+        }
+
+        try {
+            return mapper.readValue(metadata, new TypeReference<>() {});
+        } catch (Exception ignored) {
+            return new HashMap<>();
+        }
+    }
+
+    private String firstText(Object... values) {
+        for (Object value : values) {
+            if (value == null) continue;
+            String text = value.toString().trim();
+            if (!text.isBlank() && !"null".equalsIgnoreCase(text)) {
+                return text;
+            }
+        }
+        return null;
     }
 
 
@@ -1235,17 +1323,6 @@ public class TransactionService {
             metadata.put("destinationAccount", request.getAccountNumber());
             metadata.put("bankCode", request.getBankCode());
 
-            tx.setMetadata(mapper.writeValueAsString(metadata));
-            tx.setProviderReference((String) fwResponse.get("id"));
-            tx.setStatus(TransactionStatus.PENDING);
-            tx.setUpdatedAt(LocalDateTime.now());
-            tx.setDescription("Transfer to " + request.getAccountNumber());
-
-            transactionRepository.saveAndFlush(tx);
-
-            log.debug("💾 Transaction updated with FW Response | txId={} | fwId={}",
-                    tx.getId(), fwResponse.get("id"));
-
             // ----------------------------------------------------------
             // 7. EXTRACT RECIPIENT NAME FROM FW RESPONSE
             // ----------------------------------------------------------
@@ -1261,6 +1338,24 @@ public class TransactionService {
             } catch (Exception ex) {
                 log.warn("⚠️ Could not extract recipient name from FW response");
             }
+
+            if (!receiverName.isBlank()) {
+                metadata.putIfAbsent("accountName", receiverName);
+                metadata.put("recipientName", receiverName);
+            }
+
+            tx.setMetadata(mapper.writeValueAsString(metadata));
+            tx.setProviderReference((String) fwResponse.get("id"));
+            tx.setStatus(TransactionStatus.PENDING);
+            tx.setUpdatedAt(LocalDateTime.now());
+            tx.setDescription(!receiverName.isBlank()
+                    ? receiverName + " - " + request.getAccountNumber()
+                    : "Transfer to " + request.getAccountNumber());
+
+            transactionRepository.saveAndFlush(tx);
+
+            log.debug("💾 Transaction updated with FW Response | txId={} | fwId={}",
+                    tx.getId(), fwResponse.get("id"));
 
             // return new TransactionResponse("PAYOUT_PENDING", reference, receiverName);
 

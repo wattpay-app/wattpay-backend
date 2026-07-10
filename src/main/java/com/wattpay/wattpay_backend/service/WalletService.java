@@ -1,6 +1,7 @@
 package com.wattpay.wattpay_backend.service;
 
 import java.math.BigDecimal;
+import java.util.concurrent.CompletableFuture;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -130,11 +131,13 @@ public class WalletService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    sendCreditNotificationsAfterCommit(user, amount, newBalance, type);
+                    CompletableFuture.runAsync(() ->
+                            sendCreditNotificationsAfterCommit(user, amount, newBalance, type));
                 }
             });
         } else {
-            sendCreditNotificationsAfterCommit(user, amount, newBalance, type);
+            CompletableFuture.runAsync(() ->
+                    sendCreditNotificationsAfterCommit(user, amount, newBalance, type));
         }
 
         log.info("💰 Wallet credit | user={} amount={} type={} oldBalance={} newBalance={}",
@@ -181,7 +184,7 @@ public class WalletService {
     ) {
         try {
             if ("TOPUP".equalsIgnoreCase(type)) {
-                var devices = userDeviceTokenRepository.findAllByUser(user);
+                var devices = userDeviceTokenRepository.findLatestByUser(user);
 
                 firebaseNotificationService.sendCreditNotification(
                         devices,

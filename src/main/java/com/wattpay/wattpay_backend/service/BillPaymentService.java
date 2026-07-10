@@ -7,10 +7,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wattpay.wattpay_backend.model.BillPayment;
@@ -299,10 +302,10 @@ public class BillPaymentService {
                         "CASHBACK"
                 );
 
-                firebaseNotificationService.sendCashbackReward(
-                        userDeviceTokenRepository.findAllByUser(user),
+                runAfterCommitAsync(() -> firebaseNotificationService.sendCashbackReward(
+                        userDeviceTokenRepository.findLatestByUser(user),
                         cashbackReward.toPlainString()
-                );
+                ));
 
                 log.info(
                         "Cashback reward applied | user={} cashback={} commission={}",
@@ -400,10 +403,10 @@ public class BillPaymentService {
             "REFERRAL"
     );
 
-    firebaseNotificationService.sendReferralReward(
-            userDeviceTokenRepository.findAllByUser(referralCodeOwner),
+    runAfterCommitAsync(() -> firebaseNotificationService.sendReferralReward(
+            userDeviceTokenRepository.findLatestByUser(referralCodeOwner),
             referralReward.toPlainString()
-    );
+    ));
 
     referralCodeOwner.setReferralMilestonesPaid(eligibleMilestones);
     referralCodeOwner.setReferralRewardBalance(
@@ -414,6 +417,20 @@ public class BillPaymentService {
 
     userRepository.save(referralCodeOwner);
 }
+
+    private void runAfterCommitAsync(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    CompletableFuture.runAsync(task);
+                }
+            });
+            return;
+        }
+
+        CompletableFuture.runAsync(task);
+    }
 
     private String resolveBillerName(BillPayment payment, Map<String, Object> responseData) {
         if (payment.getPackageName() != null && !payment.getPackageName().isBlank()) {

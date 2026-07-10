@@ -192,7 +192,7 @@ public class TransactionService {
 
                     // 🔔 SEND PUSH NOTIFICATION
                     List<UserDeviceToken> devices =
-                            userDeviceTokenRepository.findAllByUser(user);
+                            userDeviceTokenRepository.findLatestByUser(user);
 
                     String billName =
                             (String) meta.getOrDefault("billerName", request.getDescription());

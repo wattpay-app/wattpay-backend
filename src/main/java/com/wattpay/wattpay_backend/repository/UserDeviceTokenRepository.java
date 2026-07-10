@@ -11,7 +11,17 @@ public interface UserDeviceTokenRepository extends JpaRepository<UserDeviceToken
 
     Optional<UserDeviceToken> findByUserAndFcmToken(User user, String fcmToken);
 
+    Optional<UserDeviceToken> findTopByUserOrderByLastUsedAtDescCreatedAtDescIdDesc(User user);
+
+    default List<UserDeviceToken> findLatestByUser(User user) {
+        return findTopByUserOrderByLastUsedAtDescCreatedAtDescIdDesc(user)
+                .map(List::of)
+                .orElseGet(List::of);
+    }
+
     List<UserDeviceToken> findAllByUser(User user);
+
+    void deleteByUserAndFcmTokenNot(User user, String fcmToken);
 
     void deleteByFcmToken(String fcmToken);
 }

@@ -231,9 +231,16 @@ public class UserService {
     @Transactional
     public void saveOrUpdateFcmToken(String email, UpdateFcmTokenRequest request) {
         User user = getUserByEmail(email);
+        String fcmToken = request.getFcmToken() == null ? null : request.getFcmToken().trim();
+
+        if (fcmToken == null || fcmToken.isBlank()) {
+            throw new IllegalArgumentException("FCM token is required");
+        }
+
+        userDeviceTokenRepository.deleteByUserAndFcmTokenNot(user, fcmToken);
 
         userDeviceTokenRepository
-            .findByUserAndFcmToken(user, request.getFcmToken())
+            .findByUserAndFcmToken(user, fcmToken)
             .ifPresentOrElse(
                 token -> {
                     token.setLastUsedAt(LocalDateTime.now());
@@ -243,7 +250,7 @@ public class UserService {
                 () -> {
                     UserDeviceToken token = UserDeviceToken.builder()
                             .user(user)
-                            .fcmToken(request.getFcmToken())
+                            .fcmToken(fcmToken)
                             .deviceId(request.getDeviceId())
                             .platform(request.getPlatform())
                             .createdAt(LocalDateTime.now())
@@ -262,7 +269,7 @@ public class UserService {
 
 
     public List<String> getUserFcmTokens(User user) {
-        return userDeviceTokenRepository.findAllByUser(user)
+        return userDeviceTokenRepository.findLatestByUser(user)
                 .stream()
                 .map(UserDeviceToken::getFcmToken)
                 .toList();

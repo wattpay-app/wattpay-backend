@@ -1019,7 +1019,7 @@ public class FlutterwaveService implements FlutterwaveBillProviderClient {
         User user = tx.getUser();
 
         List<UserDeviceToken> senderDevices =
-            userDeviceTokenRepository.findAllByUser(user);
+            userDeviceTokenRepository.findLatestByUser(user);
 
         log.info("🧾 Found payout tx={} user={} amount={} type={}",
                 tx.getId(), user.getEmail(), amount, fwStatus);

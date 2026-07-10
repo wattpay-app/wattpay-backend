@@ -122,23 +122,9 @@ public class TransactionService {
             // 🔹 WALLET payment handling
             if ("WALLET".equalsIgnoreCase(request.getPaymentMethod())) {
 
-                BigDecimal currentBalance = user.getWalletBalance() != null ? user.getWalletBalance() : BigDecimal.ZERO;
-
                 // Total deduction = amount + service fee
                 BigDecimal totalDeduction = request.getAmount()
                         .add(request.getServiceFee() != null ? request.getServiceFee() : BigDecimal.ZERO);
-
-                if (currentBalance.compareTo(totalDeduction) < 0) {
-                    throw new CustomException("Insufficient wallet balance", HttpStatus.BAD_REQUEST);
-                }
-
-                kycLimitValidationService.validateDailyOutflow(user, totalDeduction);
-
-                BigDecimal newBalance = currentBalance.subtract(totalDeduction);
-                // user.setWalletBalance(newBalance);
-
-                // // Save updated wallet balance
-                // userRepository.saveAndFlush(user);
 
                 walletService.debitWallet(
                         user.getId(),
@@ -148,8 +134,8 @@ public class TransactionService {
 
 
                 // Optional debug/log
-                log.info("💰 Wallet debited | userId={} | amount={} | serviceFee={} | newBalance={}",
-                        user.getId(), request.getAmount(), request.getServiceFee(), newBalance);
+                log.info("💰 Wallet debited | userId={} | amount={} | serviceFee={} | totalDeduction={}",
+                        user.getId(), request.getAmount(), request.getServiceFee(), totalDeduction);
 
                 // 🔹 Build bill payment request
                 BillPaymentRequest billReq = new BillPaymentRequest();

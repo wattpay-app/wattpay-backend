@@ -84,7 +84,7 @@ public class AdminAccountService {
                 user.isEnabled(),
                 user.isVerified(),
                 user.isHasVirtualAccount(),
-                user.getWalletBalance(),
+                wallet != null ? wallet.getBalance() : BigDecimal.ZERO,
                 user.getCreatedAt(),
 
                 // ✅ Wallet fields (nullable-safe)

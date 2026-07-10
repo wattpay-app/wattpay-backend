@@ -104,6 +104,13 @@ public class WalletService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        BigDecimal walletBalanceLimit = user.getWalletBalanceLimit();
+        if (walletBalanceLimit != null
+                && newBalance.compareTo(walletBalanceLimit) > 0
+                && !"REVERSAL".equalsIgnoreCase(type)) {
+            throw new RuntimeException("Wallet balance limit exceeded");
+        }
+
         wallet.setBalance(newBalance);
         walletRepository.save(wallet);
 

@@ -1,5 +1,7 @@
 package com.wattpay.wattpay_backend.dto.responses;
 
+import com.wattpay.wattpay_backend.dto.Enums.KycStatus;
+import com.wattpay.wattpay_backend.dto.Enums.KycTier;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -22,4 +24,9 @@ public class CustomerUserDto {
 
     private String bankName;
     private String accountNumber;
+    private KycTier kycTier;
+    private KycStatus kycStatus;
+    private BigDecimal dailyOutflowLimit;
+    private BigDecimal walletBalanceLimit;
+    private boolean unlimitedWalletBalance;
 }

@@ -104,6 +104,9 @@ public class User {
     @Builder.Default
     private BigDecimal walletBalance = BigDecimal.ZERO;
 
+    @Column(name = "wallet_balance_limit")
+    private BigDecimal walletBalanceLimit;
+
     @Column(name = "transaction_pin")
     private String transactionPin;
 

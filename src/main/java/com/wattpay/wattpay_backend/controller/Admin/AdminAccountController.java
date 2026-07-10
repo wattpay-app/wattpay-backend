@@ -2,7 +2,9 @@ package com.wattpay.wattpay_backend.controller.Admin;
 
 
 import com.wattpay.wattpay_backend.dto.requests.UpdateUserStatusRequest;
+import com.wattpay.wattpay_backend.dto.requests.AdminUserControlsUpdateRequest;
 // import com.wattpay.wattpay_backend.dto.AdminMeResponse;
+import com.wattpay.wattpay_backend.dto.responses.AdminUserControlsResponse;
 import com.wattpay.wattpay_backend.dto.responses.AdminUserDto;
 import com.wattpay.wattpay_backend.dto.responses.CustomerUsersResponse;
 import com.wattpay.wattpay_backend.dto.responses.UserStatusResponse;
@@ -41,6 +43,17 @@ public class AdminAccountController {
     ) {
         return ResponseEntity.ok(
                 adminAccountService.updateUserStatus(userId, request.isEnabled(), authentication.getName())
+        );
+    }
+
+    @PatchMapping("/{userId}/controls")
+    public ResponseEntity<AdminUserControlsResponse> updateUserControls(
+            @PathVariable Long userId,
+            @RequestBody AdminUserControlsUpdateRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                adminAccountService.updateUserControls(userId, request, authentication.getName())
         );
     }
 }

@@ -91,6 +91,9 @@ public class KycTierService {
         KycTierProperties.TierLimit limit = kycTierProperties.limitFor(tier);
         BigDecimal usedToday = getSuccessfulOutflowToday(user);
         BigDecimal dailyLimit = limit.getDailyOutflowLimit();
+        BigDecimal walletBalanceLimit = user.getWalletBalanceLimit() != null
+                ? user.getWalletBalanceLimit()
+                : limit.getWalletBalanceLimit();
         BigDecimal remaining = dailyLimit.subtract(usedToday).max(BigDecimal.ZERO);
         BigDecimal balance = walletRepository.findByUserId(user.getId())
                 .map(Wallet::getBalance)
@@ -102,8 +105,8 @@ public class KycTierService {
                 .dailyOutflowLimit(dailyLimit)
                 .amountUsedToday(usedToday)
                 .remainingDailyLimit(remaining)
-                .walletBalanceLimit(null)
-                .unlimitedWalletBalance(true)
+                .walletBalanceLimit(walletBalanceLimit)
+                .unlimitedWalletBalance(walletBalanceLimit == null)
                 .currentBalance(balance)
                 .upgradeRequirements(requirementsForNextTier(tier).getRequirements())
                 .build();

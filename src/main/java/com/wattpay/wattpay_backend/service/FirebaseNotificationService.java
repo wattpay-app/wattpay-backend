@@ -193,4 +193,25 @@ public class FirebaseNotificationService {
                         )
                 );
         }
+
+        public void sendAdminAccountControlUpdate(
+                List<UserDeviceToken> devices,
+                String tier,
+                String walletBalanceLimit
+        ) {
+                String limitText = walletBalanceLimit == null
+                        ? "unlimited wallet balance"
+                        : "a wallet balance limit of ₦" + walletBalanceLimit;
+
+                send(
+                        devices,
+                        "Account Limits Updated",
+                        "Your account is now " + tier + " with " + limitText + ".",
+                        Map.of(
+                                "type", "ACCOUNT_LIMITS_UPDATED",
+                                "tier", tier,
+                                "walletBalanceLimit", walletBalanceLimit != null ? walletBalanceLimit : ""
+                        )
+                );
+        }
 }

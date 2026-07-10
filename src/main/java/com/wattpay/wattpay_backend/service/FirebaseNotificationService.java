@@ -2,8 +2,10 @@ package com.wattpay.wattpay_backend.service;
 
 import com.google.firebase.messaging.*;
 import com.wattpay.wattpay_backend.model.UserDeviceToken;
+import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
 
 import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -12,16 +14,21 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class FirebaseNotificationService {
+
+        private final UserDeviceTokenRepository userDeviceTokenRepository;
 
         public void sendCreditNotification(
                 List<UserDeviceToken> devices,
                 String amount,
                 String newBalance
                 ) {
-                List<String> tokens = devices.stream()
+                List<UserDeviceToken> validDevices = devices.stream()
+                        .filter(device -> device.getFcmToken() != null && !device.getFcmToken().isBlank())
+                        .collect(Collectors.toList());
+                List<String> tokens = validDevices.stream()
                         .map(UserDeviceToken::getFcmToken)
-                        .filter(token -> token != null && !token.isBlank())
                         .collect(Collectors.toList());
 
                 if (tokens.isEmpty()) {
@@ -49,12 +56,9 @@ public class FirebaseNotificationService {
                                 response.getSuccessCount(),
                                 response.getFailureCount());
 
-                        // Optional: clean up invalid tokens
                         for (int i = 0; i < response.getResponses().size(); i++) {
                         if (!response.getResponses().get(i).isSuccessful()) {
-                                log.warn("❌ Failed token: {}",
-                                        tokens.get(i),
-                                        response.getResponses().get(i).getException());
+                                handleFailedToken(tokens.get(i), response.getResponses().get(i).getException());
                         }
                         }
 
@@ -97,9 +101,11 @@ public class FirebaseNotificationService {
 
 
         private void send(List<UserDeviceToken> devices,String title,String body,Map<String, String> data) {
-                List<String> tokens = devices.stream()
+                List<UserDeviceToken> validDevices = devices.stream()
+                        .filter(device -> device.getFcmToken() != null && !device.getFcmToken().isBlank())
+                        .toList();
+                List<String> tokens = validDevices.stream()
                         .map(UserDeviceToken::getFcmToken)
-                        .filter(t -> t != null && !t.isBlank())
                         .toList();
 
                 if (tokens.isEmpty()) {
@@ -125,24 +131,30 @@ public class FirebaseNotificationService {
                                 response.getSuccessCount(),
                                 response.getFailureCount());
 
-                        // 🔥 CLEAN UP INVALID TOKENS
                         for (int i = 0; i < response.getResponses().size(); i++) {
                         if (!response.getResponses().get(i).isSuccessful()) {
-                                FirebaseMessagingException ex =
-                                        response.getResponses().get(i).getException();
-
-                                String failedToken = tokens.get(i);
-
-                                log.warn("❌ Token failed: {} → {}",
-                                        failedToken,
-                                        ex.getMessagingErrorCode());
-
-                        
+                                handleFailedToken(tokens.get(i), response.getResponses().get(i).getException());
                         }
                         }
 
                 } catch (FirebaseMessagingException e) {
                         log.error("❌ FCM send error", e);
+                }
+        }
+
+        private void handleFailedToken(String failedToken, FirebaseMessagingException ex) {
+                MessagingErrorCode errorCode = ex != null ? ex.getMessagingErrorCode() : null;
+
+                log.warn("❌ Token failed: {} → {}", failedToken, errorCode);
+
+                if (errorCode == MessagingErrorCode.UNREGISTERED ||
+                        errorCode == MessagingErrorCode.INVALID_ARGUMENT) {
+                        try {
+                                userDeviceTokenRepository.deleteByFcmToken(failedToken);
+                                log.info("🧹 Removed invalid FCM token: {}", failedToken);
+                        } catch (Exception cleanupError) {
+                                log.error("Failed to remove invalid FCM token", cleanupError);
+                        }
                 }
         }
 

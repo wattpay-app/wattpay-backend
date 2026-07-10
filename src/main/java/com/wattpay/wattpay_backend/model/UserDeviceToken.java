@@ -9,7 +9,6 @@ import java.time.LocalDateTime;
 @Table(
     name = "user_device_tokens",
     uniqueConstraints = {
-        @UniqueConstraint(columnNames = {"user_id"}),
         @UniqueConstraint(columnNames = {"user_id", "fcm_token"})
     }
 )

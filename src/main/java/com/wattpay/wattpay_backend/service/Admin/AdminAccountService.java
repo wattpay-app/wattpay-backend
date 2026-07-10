@@ -21,10 +21,13 @@ import lombok.RequiredArgsConstructor;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
@@ -179,11 +182,11 @@ public class AdminAccountService {
                         + "\"}"
         );
 
-        firebaseNotificationService.sendAdminAccountControlUpdate(
+        runAfterCommitAsync(() -> firebaseNotificationService.sendAdminAccountControlUpdate(
                 userDeviceTokenRepository.findLatestByUser(saved),
                 saved.getKycTier().name(),
                 saved.getWalletBalanceLimit() != null ? saved.getWalletBalanceLimit().toPlainString() : null
-        );
+        ));
 
         return new AdminUserControlsResponse(
                 saved.getId(),
@@ -195,6 +198,20 @@ public class AdminAccountService {
                 saved.getWalletBalanceLimit() == null,
                 "User controls updated successfully"
         );
+    }
+
+    private void runAfterCommitAsync(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    CompletableFuture.runAsync(task);
+                }
+            });
+            return;
+        }
+
+        CompletableFuture.runAsync(task);
     }
 
 }

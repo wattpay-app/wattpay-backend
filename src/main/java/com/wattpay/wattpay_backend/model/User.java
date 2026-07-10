@@ -36,12 +36,12 @@ public class User {
     private String profileImageUrl;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "kyc_tier", nullable = false, columnDefinition = "varchar(20) default 'TIER_1'")
+    @Column(name = "kyc_tier", nullable = false, length = 20)
     @Builder.Default
     private KycTier kycTier = KycTier.TIER_1;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "kyc_status", nullable = false, columnDefinition = "varchar(20) default 'PENDING'")
+    @Column(name = "kyc_status", nullable = false, length = 20)
     @Builder.Default
     private KycStatus kycStatus = KycStatus.PENDING;
 

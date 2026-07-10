@@ -113,6 +113,19 @@ public class BillPaymentService {
             Map<String, Object> responseData =
                     (Map<String, Object>) response.get("responseData");
 
+            if (!isSuccessfulVend(responseData)) {
+                String providerMessage = responseData != null
+                        ? firstText(
+                                responseData.get("customerMessage"),
+                                responseData.get("narration"),
+                                responseData.get("responseMessage")
+                        )
+                        : null;
+                throw new RuntimeException(providerMessage != null
+                        ? providerMessage
+                        : "Bill vending failed");
+            }
+
             payment.setStatus("SUCCESS");
             payment.setTransactionId(responseData.get("transactionId") != null
                     ? responseData.get("transactionId").toString()
@@ -205,7 +218,13 @@ public class BillPaymentService {
 
             log.info("✅ Bill payment SUCCESS | ref={}", reference);
 
-            return response;
+            Map<String, Object> normalizedResponse = new HashMap<>(response);
+            normalizedResponse.put("status", "success");
+            normalizedResponse.put("message", "Bill payment successful");
+            normalizedResponse.put("reference", reference);
+            normalizedResponse.put("transaction", tx);
+
+            return normalizedResponse;
 
         } catch (Exception e) {
             log.error("❌ Bill payment failed for user {}. Error: {}", userEmail, e.getMessage(), e);
@@ -304,6 +323,41 @@ public class BillPaymentService {
                     e
             );
         }
+    }
+
+    private boolean isSuccessfulVend(Map<String, Object> responseData) {
+        if (responseData == null) {
+            return false;
+        }
+
+        String narration = firstText(responseData.get("narration"));
+        if (narration != null && narration.toUpperCase().contains("VEND ERROR")) {
+            return false;
+        }
+
+        if (responseData.get("tokenData") != null) {
+            return true;
+        }
+
+        if (narration != null && narration.toUpperCase().contains("VEND SUCCESS")) {
+            return true;
+        }
+
+        String customerMessage = firstText(responseData.get("customerMessage"));
+        return customerMessage != null &&
+                customerMessage.toUpperCase().contains("PAYMENT") &&
+                !customerMessage.toUpperCase().contains("FAILED");
+    }
+
+    private String firstText(Object... values) {
+        for (Object value : values) {
+            if (value == null) continue;
+            String text = value.toString().trim();
+            if (!text.isBlank() && !"null".equalsIgnoreCase(text)) {
+                return text;
+            }
+        }
+        return null;
     }
 
 

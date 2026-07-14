@@ -1,11 +1,16 @@
 package com.wattpay.wattpay_backend.controller.Admin;
 
+import com.wattpay.wattpay_backend.dto.responses.AdminReferralMonitorDto;
+import com.wattpay.wattpay_backend.dto.requests.AdminKycUpgradeReviewRequest;
 import com.wattpay.wattpay_backend.dto.responses.FailedTransactionMonitorDto;
 import com.wattpay.wattpay_backend.dto.responses.KycReviewDto;
+import com.wattpay.wattpay_backend.dto.responses.KycUpgradeRequestDto;
 import com.wattpay.wattpay_backend.dto.responses.ReconciliationDashboardResponse;
 import com.wattpay.wattpay_backend.service.Admin.AdminOperationsService;
+import com.wattpay.wattpay_backend.service.KycUpgradeRequestService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -18,6 +23,7 @@ import java.util.List;
 public class AdminOperationsController {
 
     private final AdminOperationsService service;
+    private final KycUpgradeRequestService kycUpgradeRequestService;
 
     @GetMapping("/failed-transactions")
     public ResponseEntity<List<FailedTransactionMonitorDto>> failedTransactions(
@@ -40,5 +46,27 @@ public class AdminOperationsController {
     @GetMapping("/kyc-reviews")
     public ResponseEntity<List<KycReviewDto>> kycReviews() {
         return ResponseEntity.ok(service.kycReviews());
+    }
+
+    @GetMapping("/referrals")
+    public ResponseEntity<List<AdminReferralMonitorDto>> referrals() {
+        return ResponseEntity.ok(service.referralMonitor());
+    }
+
+    @GetMapping("/tier-upgrade-requests")
+    public ResponseEntity<List<KycUpgradeRequestDto>> tierUpgradeRequests(
+            @RequestParam(required = false) String status
+    ) {
+        return ResponseEntity.ok(kycUpgradeRequestService.list(status));
+    }
+
+    @PatchMapping("/tier-upgrade-requests/{requestId}/review")
+    public ResponseEntity<KycUpgradeRequestDto> reviewTierUpgradeRequest(
+            @PathVariable Long requestId,
+            @RequestBody AdminKycUpgradeReviewRequest request,
+            Authentication authentication
+    ) {
+        String actor = authentication != null ? authentication.getName() : "admin";
+        return ResponseEntity.ok(kycUpgradeRequestService.review(requestId, request, actor));
     }
 }

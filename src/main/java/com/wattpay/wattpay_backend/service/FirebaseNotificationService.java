@@ -226,4 +226,30 @@ public class FirebaseNotificationService {
                         )
                 );
         }
+
+        public void sendTierUpgradeReviewUpdate(
+                List<UserDeviceToken> devices,
+                String status,
+                String tier,
+                String walletBalanceLimit
+        ) {
+                boolean approved = "APPROVED".equalsIgnoreCase(status);
+                String limitText = walletBalanceLimit == null || walletBalanceLimit.isBlank()
+                        ? "unlimited wallet balance"
+                        : "a wallet balance limit of ₦" + walletBalanceLimit;
+
+                send(
+                        devices,
+                        approved ? "Tier Upgrade Approved" : "Tier Upgrade Rejected",
+                        approved
+                                ? "Your account is now " + tier + " with " + limitText + "."
+                                : "Your tier upgrade request was not approved. Please review and try again.",
+                        Map.of(
+                                "type", "TIER_UPGRADE_REVIEWED",
+                                "status", status,
+                                "tier", tier,
+                                "walletBalanceLimit", walletBalanceLimit != null ? walletBalanceLimit : ""
+                        )
+                );
+        }
 }

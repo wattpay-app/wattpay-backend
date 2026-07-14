@@ -2,9 +2,11 @@ package com.wattpay.wattpay_backend.controller;
 
 import com.wattpay.wattpay_backend.dto.responses.KycRequirementsResponse;
 import com.wattpay.wattpay_backend.dto.responses.KycTierResponse;
+import com.wattpay.wattpay_backend.dto.responses.KycUpgradeRequestDto;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.repository.UserRepository;
 import com.wattpay.wattpay_backend.service.KycTierService;
+import com.wattpay.wattpay_backend.service.KycUpgradeRequestService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -15,6 +17,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.math.BigDecimal;
 
 @RestController
 @RequiredArgsConstructor
@@ -23,6 +28,7 @@ public class KycTierController {
 
     private final UserRepository userRepository;
     private final KycTierService kycTierService;
+    private final KycUpgradeRequestService kycUpgradeRequestService;
 
     @GetMapping("/tier")
     public ResponseEntity<KycTierResponse> tier(Authentication authentication) {
@@ -34,6 +40,30 @@ public class KycTierController {
     public ResponseEntity<KycRequirementsResponse> requirements(Authentication authentication) {
         User user = currentUser(authentication);
         return ResponseEntity.ok(kycTierService.requirementsForNextTier(kycTierService.resolveTier(user)));
+    }
+
+    @GetMapping("/upgrade-requests/latest")
+    public ResponseEntity<KycUpgradeRequestDto> latestUpgradeRequest(Authentication authentication) {
+        return ResponseEntity.ok(kycUpgradeRequestService.latestForUser(authentication.getName()));
+    }
+
+    @PostMapping("/upgrade-requests")
+    public ResponseEntity<KycUpgradeRequestDto> submitUpgradeRequest(
+            Authentication authentication,
+            @RequestParam String pin,
+            @RequestParam(required = false) BigDecimal requestedWalletBalanceLimit,
+            @RequestParam(required = false) MultipartFile idDocument,
+            @RequestParam(required = false) MultipartFile proofOfAddress,
+            @RequestParam(required = false) String note
+    ) {
+        return ResponseEntity.ok(kycUpgradeRequestService.submit(
+                authentication.getName(),
+                pin,
+                requestedWalletBalanceLimit,
+                idDocument,
+                proofOfAddress,
+                note
+        ));
     }
 
     @PostMapping("/recalculate")

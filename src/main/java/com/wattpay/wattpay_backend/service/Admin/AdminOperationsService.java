@@ -3,6 +3,7 @@ package com.wattpay.wattpay_backend.service.Admin;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionStatus;
 import com.wattpay.wattpay_backend.dto.Enums.TransactionType;
 import com.wattpay.wattpay_backend.dto.responses.FailedTransactionMonitorDto;
+import com.wattpay.wattpay_backend.dto.responses.AdminReferralMonitorDto;
 import com.wattpay.wattpay_backend.dto.responses.KycReviewDto;
 import com.wattpay.wattpay_backend.dto.responses.ReconciliationDashboardResponse;
 import com.wattpay.wattpay_backend.model.Transaction;
@@ -124,6 +125,64 @@ public class AdminOperationsService {
                 .toList();
     }
 
+    public List<AdminReferralMonitorDto> referralMonitor() {
+        return userRepository.findAll()
+                .stream()
+                .filter(this::isCustomer)
+                .map(this::toReferralMonitorDto)
+                .filter(dto -> dto.getTotalReferrals() > 0
+                        || (dto.getReferralRewardBalance() != null && dto.getReferralRewardBalance().compareTo(BigDecimal.ZERO) > 0)
+                        || (dto.getReferralCode() != null && !dto.getReferralCode().isBlank()))
+                .sorted(Comparator.comparing(AdminReferralMonitorDto::getQualifiedReferrals)
+                        .thenComparing(AdminReferralMonitorDto::getTotalReferrals)
+                        .thenComparing(AdminReferralMonitorDto::getJoinedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .reversed())
+                .toList();
+    }
+
+    private AdminReferralMonitorDto toReferralMonitorDto(User user) {
+        List<User> referredUsers = userRepository.findByReferredBy(user);
+        List<AdminReferralMonitorDto.ReferredUserDto> referredDtos = referredUsers.stream()
+                .sorted(Comparator.comparing(User::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())).reversed())
+                .map(referredUser -> AdminReferralMonitorDto.ReferredUserDto.builder()
+                        .userId(referredUser.getId())
+                        .email(referredUser.getEmail())
+                        .fullName(referredUser.getFullName())
+                        .phone(referredUser.getPhone())
+                        .qualified(hasSuccessfulBillPayment(referredUser))
+                        .joinedAt(referredUser.getCreatedAt())
+                        .build())
+                .toList();
+
+        long qualifiedReferrals = referredDtos.stream()
+                .filter(dto -> Boolean.TRUE.equals(dto.getQualified()))
+                .count();
+        int eligibleMilestones = (int) (qualifiedReferrals / 5);
+        int paidMilestones = user.getReferralMilestonesPaid() == null ? 0 : user.getReferralMilestonesPaid();
+        int progressInCurrentMilestone = (int) (qualifiedReferrals % 5);
+        int nextMilestoneRemaining = progressInCurrentMilestone == 0 && qualifiedReferrals > 0
+                ? 5
+                : 5 - progressInCurrentMilestone;
+
+        return AdminReferralMonitorDto.builder()
+                .userId(user.getId())
+                .email(user.getEmail())
+                .fullName(user.getFullName())
+                .phone(user.getPhone())
+                .referralCode(user.getReferralCode())
+                .referralRewardBalance(user.getReferralRewardBalance() != null ? user.getReferralRewardBalance() : BigDecimal.ZERO)
+                .totalReferrals((long) referredUsers.size())
+                .qualifiedReferrals(qualifiedReferrals)
+                .referralMilestonesPaid(paidMilestones)
+                .eligibleMilestones(eligibleMilestones)
+                .unpaidMilestones(Math.max(eligibleMilestones - paidMilestones, 0))
+                .nextMilestoneRemaining(nextMilestoneRemaining)
+                .nextMilestoneReward(BigDecimal.valueOf(1000L))
+                .joinedAt(user.getCreatedAt())
+                .referredUsers(referredDtos)
+                .build();
+    }
+
     private FailedTransactionMonitorDto toFailedDto(Transaction tx) {
         return new FailedTransactionMonitorDto(
                 tx.getId(),
@@ -166,6 +225,10 @@ public class AdminOperationsService {
 
     private String normalize(String value) {
         return value == null || value.isBlank() ? null : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean hasSuccessfulBillPayment(User user) {
+        return billPaymentRepository.existsByUserIdAndStatus(user.getId(), "SUCCESS");
     }
 
     private boolean userMatches(Transaction tx, String userFilter) {

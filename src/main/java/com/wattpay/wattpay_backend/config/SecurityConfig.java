@@ -13,6 +13,7 @@ import org.springframework.security.crypto.bcrypt.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.*;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.http.HttpMethod;
 import org.springframework.web.cors.*;
 
 @Configuration
@@ -43,6 +44,16 @@ public class SecurityConfig {
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/kyc/**", "/api/auth/**", "/api/admin/auth/**", "/swagger-ui/**", "/v3/api-docs/**", "/health", "/api/transactions/callback", "/uploads/**", "/api/app/version", "/api/flutterwave/webhook").permitAll()
+                .requestMatchers(HttpMethod.GET,
+                        "/api/admin/account/me",
+                        "/api/admin/account/customers",
+                        "/api/admin/operations/kyc-reviews",
+                        "/api/admin/operations/tier-upgrade-requests",
+                        "/api/admin/operations/referrals"
+                ).hasAnyAuthority("ROLE_ADMIN", "ROLE_SUPPORT")
+                .requestMatchers(HttpMethod.PATCH,
+                        "/api/admin/operations/tier-upgrade-requests/*/review"
+                ).hasAnyAuthority("ROLE_ADMIN", "ROLE_SUPPORT")
                 .requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
                 .anyRequest().authenticated()
             )

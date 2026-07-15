@@ -10,6 +10,7 @@ import com.wattpay.wattpay_backend.dto.responses.AdminUserDto;
 import com.wattpay.wattpay_backend.dto.responses.CustomerUserDto;
 import com.wattpay.wattpay_backend.dto.responses.CustomerUsersResponse;
 import com.wattpay.wattpay_backend.dto.responses.UserStatusResponse;
+import com.wattpay.wattpay_backend.model.Role;
 import com.wattpay.wattpay_backend.model.User;
 import com.wattpay.wattpay_backend.model.Wallet;
 import com.wattpay.wattpay_backend.repository.UserDeviceTokenRepository;
@@ -57,8 +58,17 @@ public class AdminAccountService {
                         user.getId().toString(),
                         user.getEmail(),
                         user.getFullName(),
-                        "Admin"
+                        displayRole(user)
                 );
+    }
+
+    private String displayRole(User user) {
+        return user.getRoles().stream()
+                .map(Role::getName)
+                .filter(role -> !"ROLE_USER".equals(role))
+                .findFirst()
+                .map(role -> role.replace("ROLE_", ""))
+                .orElse("ADMIN");
     }
 
     public CustomerUsersResponse getAllCustomers() {

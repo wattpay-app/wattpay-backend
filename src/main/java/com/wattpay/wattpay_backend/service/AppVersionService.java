@@ -28,7 +28,13 @@ public class AppVersionService {
         AppVersion version = repository.findFirstByActiveTrueOrderByIdDesc()
                 .orElseGet(() -> AppVersion.builder().active(true).build());
 
-        version.setLatestVersion(request.getLatestVersion());
+        String androidLatestVersion = firstNonBlank(request.getAndroidLatestVersion(), request.getLatestVersion());
+        String iosLatestVersion = firstNonBlank(request.getIosLatestVersion(), request.getLatestVersion());
+        String sharedLatestVersion = firstNonBlank(request.getLatestVersion(), androidLatestVersion, iosLatestVersion);
+
+        version.setLatestVersion(sharedLatestVersion);
+        version.setAndroidLatestVersion(androidLatestVersion);
+        version.setIosLatestVersion(iosLatestVersion);
         version.setForceUpdate(request.isForceUpdate());
         version.setTitle(request.getTitle());
         version.setMessage(request.getMessage());
@@ -43,7 +49,8 @@ public class AppVersionService {
                 "APP_VERSION_UPDATED",
                 "APP_VERSION",
                 saved.getId() != null ? saved.getId().toString() : null,
-                "Updated mobile app version settings to " + saved.getLatestVersion(),
+                "Updated mobile app version settings to Android " + saved.getAndroidLatestVersion()
+                        + " / iOS " + saved.getIosLatestVersion(),
                 "{\"forceUpdate\":" + Boolean.TRUE.equals(saved.getForceUpdate()) + "}"
         );
 
@@ -51,8 +58,14 @@ public class AppVersionService {
     }
 
     private VersionResponse toResponse(AppVersion version) {
+        String androidLatestVersion = firstNonBlank(version.getAndroidLatestVersion(), version.getLatestVersion());
+        String iosLatestVersion = firstNonBlank(version.getIosLatestVersion(), version.getLatestVersion());
+        String sharedLatestVersion = firstNonBlank(version.getLatestVersion(), androidLatestVersion, iosLatestVersion);
+
         return new VersionResponse(
-            version.getLatestVersion(),
+            sharedLatestVersion,
+            androidLatestVersion,
+            iosLatestVersion,
             Boolean.TRUE.equals(version.getForceUpdate()),
             version.getTitle(),
             version.getMessage(),
@@ -60,5 +73,19 @@ public class AppVersionService {
             version.getIosUpdateUrl(),
             version.getFallbackUpdateUrl()
         );
+    }
+
+    private String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+
+        return null;
     }
 }

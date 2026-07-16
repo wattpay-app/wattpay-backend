@@ -5,6 +5,8 @@ import lombok.Data;
 @Data
 public class UpdateAppVersionRequest {
     private String latestVersion;
+    private String androidLatestVersion;
+    private String iosLatestVersion;
     private boolean forceUpdate;
     private String title;
     private String message;

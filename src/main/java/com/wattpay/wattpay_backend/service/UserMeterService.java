@@ -57,8 +57,8 @@ public class UserMeterService {
                 }
 
                 String normalized = meterNumber.trim();
-                if (!normalized.matches("\\d{11,12}")) {
-                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meter number must be 11 or 12 digits");
+                if (!normalized.matches("\\d{11,}")) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meter number must be at least 11 digits");
                 }
 
                 return normalized;

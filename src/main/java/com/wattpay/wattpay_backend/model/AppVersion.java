@@ -17,6 +17,8 @@ public class AppVersion {
     private Long id;
 
     private String latestVersion;
+    private String androidLatestVersion;
+    private String iosLatestVersion;
 
     private Boolean forceUpdate;
 
